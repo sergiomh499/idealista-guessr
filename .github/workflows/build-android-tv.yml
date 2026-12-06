@@ -6,7 +6,12 @@ on:
     paths:
       - 'android-tv/**'
       - '.github/workflows/build-android-tv.yml'
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-apk:
@@ -31,9 +36,20 @@ jobs:
         working-directory: android-tv
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload tasador-android-tv.apk
+      - name: Rename APK
+        run: cp android-tv/app/build/outputs/apk/debug/app-debug.apk tasador-android-tv.apk
+
+      - name: Upload tasador-android-tv.apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: tasador-android-tv-apk
-          path: android-tv/app/build/outputs/apk/debug/app-debug.apk
+          path: tasador-android-tv.apk
           retention-days: 30
+
+      - name: Publish APK to GitHub Release (on tag v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Tasador ${{ github.ref_name }}"
+          body_path: CHANGELOG.md
+          files: tasador-android-tv.apk
