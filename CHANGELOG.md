@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-06
+
+### Añadido
+- **Podio final animado con mini personajes SVG y confeti:** personajes personalizados con el color de cada jugador (corona y gafas para el #1, medalla de plata para el #2, bronce para el #3) + lanzamiento de confeti al terminar la partida.
+- **Premios y estadísticas finales de partida:** *Ojo de Águila*, *El Más Rápido*, *El Más Optimista*, *El Regateador* y resumen del mercado jugado (precio medio, vivienda más cara y más barata).
+- **Bonus de velocidad configurable:** hasta `+100 pts` extra por responder más rápido (solo cuando el acierto está dentro del 30% de error), con registro de tiempo medio por jugador.
+- **Alertas automáticas de situación legal/ocupacional:** detección destacada de **Okupado / Sin posesión**, **Nuda propiedad**, **Cesión de remate / Subasta** y **Con inquilino / Alquilado** en TV y móvil.
+- **Descripciones completas desplegables:** texto íntegro del anuncio con botón *Leer descripción completa / Ocultar* en TV y móvil.
+
 ## [1.0.0] - 2026-12-06
 
 ### Añadido

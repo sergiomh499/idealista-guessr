@@ -174,6 +174,11 @@
             Jugando en <strong>Madrid · Madrid Capital</strong> (Compra)
           </div>
 
+          <label class="checkbox-inline speed-toggle-row" for="tvSpeedBonus">
+            <input id="tvSpeedBonus" type="checkbox" checked />
+            <span><strong>Bonus velocidad:</strong> hasta +100 pts extra por responder más rápido (si aciertas dentro del 30%)</span>
+          </label>
+
           <div class="tv-lobby-cta">
             <button type="button" class="btn btn-primary btn-lg" id="btnTvStartGame">
               Empezar partida
@@ -250,10 +255,12 @@
             <div class="card listing-info-card">
               <h2 id="tvListingTitle">Piso en Chamberí</h2>
               <p class="listing-subtitle" id="tvListingSubtitle">Chamberí, Madrid Capital · Compra</p>
+              <div class="alerts-bar hidden" id="tvAlertsBar"></div>
 
               <div class="specs-bar" id="tvSpecsBar"></div>
               <div class="features-list" id="tvFeaturesList"></div>
-              <p class="listing-desc" id="tvListingDesc"></p>
+              <p class="listing-desc desc-clamped" id="tvListingDesc"></p>
+              <button type="button" class="btn-link-toggle hidden" id="btnTvToggleDesc">Leer descripción completa</button>
             </div>
 
             <div class="card live-players-card">
@@ -303,10 +310,22 @@
 
       <!-- TV PODIO FINAL -->
       <section id="tvFinished" class="tv-finished hidden">
+        <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
         <div class="card podium-card">
-          <h2>Resultado final</h2>
-          <p class="podium-subtitle" id="tvFinishedZone">Madrid · Madrid Capital</p>
+          <div class="podium-header">
+            <span class="podium-kicker" id="tvWinnerTagline">Agente inmobiliario de la noche</span>
+            <h2>Resultado final</h2>
+            <p class="podium-subtitle" id="tvFinishedZone">Madrid · Madrid Capital</p>
+          </div>
           <div class="podium-grid" id="tvPodiumGrid"></div>
+
+          <div class="awards-section hidden" id="tvAwardsSection">
+            <h3>Premios de la partida</h3>
+            <div class="awards-grid" id="tvAwardsGrid"></div>
+          </div>
+
+          <div class="market-stats-bar hidden" id="tvMarketStatsBar"></div>
+
           <ol class="standings-list standings-final" id="tvFinalList"></ol>
           <div class="podium-actions">
             <button type="button" class="btn btn-primary btn-lg" id="btnTvPlayAgain">
@@ -370,6 +389,10 @@
               </select>
             </div>
           </div>
+          <label class="checkbox-inline" for="mobSpeedBonus">
+            <input id="mobSpeedBonus" type="checkbox" checked />
+            <span>Bonus velocidad (+pts al más rápido)</span>
+          </label>
           <button type="button" class="btn btn-primary btn-lg" id="btnMobStartGame">
             Empezar partida en TV
           </button>
@@ -405,9 +428,11 @@
               <span class="photo-counter" id="mobPhotoCounter">1 / 1</span>
             </div>
 
+            <div class="alerts-bar hidden" id="mobAlertsBar"></div>
             <div class="specs-bar specs-bar-mob" id="mobSpecsBar"></div>
             <div class="features-list" id="mobFeaturesList"></div>
-            <p class="listing-desc mob-desc" id="mobListingDesc"></p>
+            <p class="listing-desc mob-desc desc-clamped" id="mobListingDesc"></p>
+            <button type="button" class="btn-link-toggle hidden" id="btnMobToggleDesc">Leer descripción completa</button>
 
             <div class="mob-photo-controls hidden" id="mobTvPhotoControls">
               <button type="button" class="btn btn-ghost btn-sm" id="btnMobPrevPhoto">Foto anterior TV</button>

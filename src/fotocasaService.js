@@ -64,6 +64,27 @@ function optimizePhotoUrl(url) {
   return url;
 }
 
+function detectSpecialAlerts(text) {
+  const s = String(text || '').toLowerCase();
+  const alerts = [];
+  if (/(nuda\s+propiedad|usufructo\s+vitalicio|usufructuari[oa])/.test(s)) {
+    alerts.push({ type: 'nuda', label: 'Nuda propiedad' });
+  }
+  if (/(okupad[oa]|ocupad[oa]\s+ilegal|inmueble\s+ocupad|vivienda\s+ocupad|sin\s+posesi[oó]n|ocupaci[oó]n\s+ilegal|no\s+se\s+puede\s+visitar|no\s+visitable)/.test(s)) {
+    alerts.push({ type: 'ocupado', label: 'Okupado / Sin posesión' });
+  }
+  if (/(cesi[oó]n\s+de\s+remate|subasta\s+judicial|compra\s+de\s+cr[eé]dito)/.test(s)) {
+    alerts.push({ type: 'subasta', label: 'Cesión de remate / Subasta' });
+  }
+  if (
+    !alerts.some((a) => a.type === 'ocupado') &&
+    /(actualmente\s+alquilad|vivienda\s+(est[aá]\s+)?alquilad|inmueble\s+alquilad|con\s+inquilino|contrato\s+de\s+alquiler\s+vigente|solo\s+para\s+inversores)/.test(s)
+  ) {
+    alerts.push({ type: 'alquilado', label: 'Con inquilino / Alquilado' });
+  }
+  return alerts;
+}
+
 function mapFotocasaEstate(raw, fallbackCity, fallbackMuni, operation) {
   const tx = Array.isArray(raw.transactions) ? raw.transactions[0] : null;
   const price = tx && Array.isArray(tx.value) ? Number(tx.value[0]) : 0;
@@ -106,10 +127,13 @@ function mapFotocasaEstate(raw, fallbackCity, fallbackMuni, operation) {
   const detailPath = raw.detail?.es || '';
   const url = detailPath ? `https://www.fotocasa.es${detailPath}` : null;
 
-  const cleanDesc = String(raw.description || '')
-    .replace(/\s+/g, ' ')
+  const fullDesc = String(raw.description || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .slice(0, 420);
+    .slice(0, 4000);
+
+  const alerts = detectSpecialAlerts(`${title} ${fullDesc}`);
 
   const coords = raw.address?.coordinates || {};
   const lat = Number(coords.latitude) || fallbackMuni?.lat || 40.4168;
@@ -135,7 +159,8 @@ function mapFotocasaEstate(raw, fallbackCity, fallbackMuni, operation) {
     floor: FLOOR_LABELS[floorCode] || (propertyType.includes('Casa') || propertyType.includes('Chalet') ? 'Unifamiliar' : 'Exterior'),
     energyCert: '',
     features: featureTags.slice(0, 8),
-    description: cleanDesc || `${propertyType} real publicado en Fotocasa en ${muniName}.`,
+    alerts,
+    description: fullDesc || `${propertyType} real publicado en Fotocasa en ${muniName}.`,
     photos,
     source: 'fotocasa-live',
     sourceLabel: 'Fotocasa (anuncio real)',

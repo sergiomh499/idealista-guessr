@@ -21,7 +21,8 @@
     mobMapKey: null,
     lastCatastroData: null,
     neighborhoodCache: {},
-    lastLoadedBarrioKey: null
+    lastLoadedBarrioKey: null,
+    confettiPlayedFor: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -281,6 +282,134 @@
   $('tvSelectTimer').addEventListener('change', (e) => {
     emitSettings({ timerSeconds: Number(e.target.value) });
   });
+
+  $('tvSpeedBonus').addEventListener('change', (e) => {
+    emitSettings({ speedBonus: e.target.checked });
+  });
+
+  $('mobSpeedBonus').addEventListener('change', (e) => {
+    emitSettings({ speedBonus: e.target.checked });
+  });
+
+  function setupDescToggle(descId, btnId, text) {
+    const descEl = $(descId);
+    const btnEl = $(btnId);
+    descEl.textContent = text || '';
+    descEl.classList.remove('expanded');
+    descEl.classList.add('desc-clamped');
+    const isLong = String(text || '').length > 180;
+    btnEl.classList.toggle('hidden', !isLong);
+    btnEl.textContent = 'Leer descripción completa';
+  }
+
+  $('btnTvToggleDesc').addEventListener('click', () => {
+    const d = $('tvListingDesc');
+    const expanded = d.classList.toggle('expanded');
+    d.classList.toggle('desc-clamped', !expanded);
+    $('btnTvToggleDesc').textContent = expanded ? 'Ocultar descripción' : 'Leer descripción completa';
+  });
+
+  $('btnMobToggleDesc').addEventListener('click', () => {
+    const d = $('mobListingDesc');
+    const expanded = d.classList.toggle('expanded');
+    d.classList.toggle('desc-clamped', !expanded);
+    $('btnMobToggleDesc').textContent = expanded ? 'Ocultar descripción' : 'Leer descripción completa';
+  });
+
+  function renderAlerts(containerId, alerts) {
+    const el = $(containerId);
+    if (!Array.isArray(alerts) || !alerts.length) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = alerts
+      .map((a) => `<span class="alert-pill ${escapeHtml(a.type)}">Aviso: ${escapeHtml(a.label)}</span>`)
+      .join('');
+  }
+
+  function buildMiniCharacterSvg(color, rank) {
+    const safeColor = color || '#B62682';
+    const crown =
+      rank === 1
+        ? `<path d="M26 22 L32 10 L40 18 L48 10 L54 22 Z" fill="#F59E0B" stroke="#1B1E23" stroke-width="2.2" stroke-linejoin="round"/>`
+        : '';
+    const eyes =
+      rank === 1
+        ? `<rect x="27" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><rect x="42" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><line x1="38" y1="37" x2="42" y2="37" stroke="#1B1E23" stroke-width="2"/>`
+        : rank === 3
+          ? `<circle cx="33" cy="37" r="2.8" fill="#1B1E23"/><path d="M44 37 Q47 34 50 37" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>`
+          : `<circle cx="33" cy="37" r="2.8" fill="#1B1E23"/><circle cx="47" cy="37" r="2.8" fill="#1B1E23"/>`;
+    const medal =
+      rank === 2
+        ? `<circle cx="40" cy="64" r="6" fill="#CBD5E1" stroke="#1B1E23" stroke-width="2"/>`
+        : rank === 3
+          ? `<circle cx="40" cy="64" r="6" fill="#D97706" stroke="#1B1E23" stroke-width="2"/>`
+          : '';
+    const arms =
+      rank === 1
+        ? `<path d="M22 56 L11 42 M58 56 L69 42" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`
+        : `<path d="M22 58 L14 66 M58 58 L66 66" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`;
+
+    return `
+      <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true">
+        ${arms}
+        <rect x="22" y="48" width="36" height="26" rx="12" fill="${safeColor}" stroke="#1B1E23" stroke-width="2.5"/>
+        <circle cx="40" cy="36" r="18" fill="#FFF7ED" stroke="#1B1E23" stroke-width="2.5"/>
+        ${crown}
+        ${eyes}
+        <path d="M34 44 Q40 49 46 44" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>
+        ${medal}
+      </svg>`;
+  }
+
+  function launchConfettiOnce(key) {
+    if (state.confettiPlayedFor === key) return;
+    state.confettiPlayedFor = key;
+    const canvas = $('confettiCanvas');
+    if (!canvas) return;
+    canvas.classList.remove('hidden');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#DFF74D', '#B62682', '#1B1E23', '#F59E0B', '#0F766E', '#1D4ED8'];
+    const pieces = Array.from({ length: 110 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 240,
+      w: 8 + Math.random() * 7,
+      h: 6 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 4,
+      vy: 3 + Math.random() * 4.5,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.2,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    const started = performance.now();
+    function frame(now) {
+      const elapsed = now - started;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const p of pieces) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      if (elapsed < 4200) {
+        requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.classList.add('hidden');
+      }
+    }
+    requestAnimationFrame(frame);
+  }
 
   $('selectQrBaseUrl').addEventListener('change', (e) => {
     state.selectedQrBaseUrl = e.target.value;
@@ -630,6 +759,7 @@
       $('tvSelectMunicipality').value = room.settings.municipalityId;
       $('tvSelectRounds').value = String(room.settings.roundsCount);
       $('tvSelectTimer').value = String(room.settings.timerSeconds);
+      $('tvSpeedBonus').checked = Boolean(room.settings.speedBonus);
 
       [...$('tvOpGroup').querySelectorAll('[data-op]')].forEach((b) => {
         b.classList.toggle('active', b.dataset.op === room.settings.operation);
@@ -700,6 +830,7 @@
 
       $('tvListingTitle').textContent = item.title;
       $('tvListingSubtitle').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName} · ${opText}`;
+      renderAlerts('tvAlertsBar', item.alerts);
       $('tvMapAddress').textContent = item.ubication || item.municipalityName;
       updateLeafletMap('tv', Number(item.lat) || 40.4168, Number(item.lng) || -3.7038, item.ubication || item.title);
       $('tvSpecsBar').innerHTML = `
@@ -711,7 +842,11 @@
       $('tvFeaturesList').innerHTML = (item.features || [])
         .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
         .join('');
-      $('tvListingDesc').textContent = item.description || '';
+      const tvRoundKey = `tv-${room.code}-${room.roundNumber}-${item.id}`;
+      if (state.lastTvDescKey !== tvRoundKey) {
+        state.lastTvDescKey = tvRoundKey;
+        setupDescToggle('tvListingDesc', 'btnTvToggleDesc', item.description || '');
+      }
 
       $('tvLivePlayers').innerHTML = room.players
         .map(
@@ -759,10 +894,14 @@
       $('tvRoundResultsList').innerHTML = res.entries
         .map((e) => {
           const diffSign = e.diff > 0 ? '+' : '';
+          const extras = [];
+          if (e.bonusPoints) extras.push(`+${e.bonusPoints} mejor`);
+          if (e.speedPoints) extras.push(`+${e.speedPoints} rápido`);
+          const timeTag = e.responseSec !== null && e.responseSec !== undefined ? ` · ${e.responseSec}s` : '';
           const diffText =
             e.guess === null
               ? 'No envió apuesta'
-              : `${diffSign}${e.errorPct}% · ${e.badge}${e.bonusPoints ? ' (+50 mejor)' : ''}`;
+              : `${diffSign}${e.errorPct}% · ${e.badge}${timeTag}${extras.length ? ` (${extras.join(', ')})` : ''}`;
           return `
             <div class="result-row">
               <div class="slot-identity">
@@ -794,21 +933,80 @@
     }
 
     if (room.phase === 'finished') {
-      $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}`;
+      const winner = room.players[0];
+      const taglines = [
+        'Agente inmobiliario de la noche',
+        'Ojo clínico para el ladrillo',
+        'Tasador oficial del grupo',
+        'Imbatible calculando €/m²'
+      ];
+      $('tvWinnerTagline').textContent = winner
+        ? `${winner.name}: ${taglines[winner.score % taglines.length]}`
+        : 'Fin de partida';
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}${barrioText}`;
+
+      launchConfettiOnce(`${room.code}-${room.roundNumber}-${winner?.score || 0}`);
+
       const top3 = room.players.slice(0, 3);
       const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
       $('tvPodiumGrid').innerHTML = order
         .map((p) => {
           const realPos = room.players.findIndex((x) => x.id === p.id) + 1;
+          const posClass = realPos === 1 ? 'first' : realPos === 2 ? 'second' : 'third';
           return `
-            <div class="podium-place ${realPos === 1 ? 'first' : ''}">
-              <span>#${realPos}</span>
+            <div class="podium-place ${posClass}">
+              <div class="mini-char-wrap">${buildMiniCharacterSvg(p.color, realPos)}</div>
+              <span class="podium-rank-pill">#${realPos}</span>
               <strong>${escapeHtml(p.name)}</strong>
-              <div>${p.score} pts</div>
-              <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}</small>
+              <div class="podium-score">${p.score} pts</div>
+              <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}${p.avgResponseSec !== null ? ` · ${p.avgResponseSec}s` : ''}</small>
             </div>`;
         })
         .join('');
+
+      const fs = room.finalStats;
+      if (fs && Array.isArray(fs.awards) && fs.awards.length) {
+        $('tvAwardsSection').classList.remove('hidden');
+        $('tvAwardsGrid').innerHTML = fs.awards
+          .map(
+            (a) => `
+            <div class="award-card">
+              <span class="award-title">${escapeHtml(a.title)}</span>
+              <div class="award-player">
+                <span class="player-dot" style="background:${a.color}"></span>
+                <span>${escapeHtml(a.player)}</span>
+              </div>
+              <span class="award-detail">${escapeHtml(a.detail)}</span>
+            </div>`
+          )
+          .join('');
+      } else {
+        $('tvAwardsSection').classList.add('hidden');
+      }
+
+      if (fs && fs.avgPrice > 0) {
+        const op = room.settings.operation;
+        $('tvMarketStatsBar').classList.remove('hidden');
+        $('tvMarketStatsBar').innerHTML = `
+          <div class="market-stat-cell">
+            <span>Precio medio jugado</span>
+            <strong>${formatEuro(fs.avgPrice, op)}</strong>
+            <small>${fs.roundsPlayed} viviendas</small>
+          </div>
+          <div class="market-stat-cell">
+            <span>Vivienda más cara</span>
+            <strong>${fs.mostExpensive ? formatEuro(fs.mostExpensive.price, op) : '—'}</strong>
+            <small>${escapeHtml(fs.mostExpensive?.title || '')}</small>
+          </div>
+          <div class="market-stat-cell">
+            <span>Vivienda más barata</span>
+            <strong>${fs.cheapest ? formatEuro(fs.cheapest.price, op) : '—'}</strong>
+            <small>${escapeHtml(fs.cheapest?.title || '')}</small>
+          </div>`;
+      } else {
+        $('tvMarketStatsBar').classList.add('hidden');
+      }
 
       $('tvFinalList').innerHTML = room.players
         .map(
@@ -819,7 +1017,7 @@
               <span class="player-dot" style="background:${p.color}"></span>
               <span>${escapeHtml(p.name)}</span>
             </div>
-            <span>${p.bestErrorPct !== null ? `Mejor: ${p.bestErrorPct}% error · ` : ''}<strong>${p.score} pts</strong></span>
+            <span>${p.avgErrorPct !== null ? `${p.avgErrorPct}% err · ` : ''}${p.avgResponseSec !== null ? `${p.avgResponseSec}s · ` : ''}<strong>${p.score} pts</strong></span>
           </li>`
         )
         .join('');
@@ -891,6 +1089,7 @@
         $('mobSelectMunicipality').value = room.settings.municipalityId;
         $('mobSelectOp').value = room.settings.operation;
         $('mobSelectRounds').value = String(room.settings.roundsCount);
+        $('mobSpeedBonus').checked = Boolean(room.settings.speedBonus);
         const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
         if (state.lastLoadedBarrioKey !== bKey) {
           state.lastLoadedBarrioKey = bKey;
@@ -924,6 +1123,7 @@
       $('mobRoundBadge').textContent = `Ronda ${room.roundNumber}/${room.totalRounds}`;
       $('mobPropTitle').textContent = item.title;
       $('mobPropUbication').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName}`;
+      renderAlerts('mobAlertsBar', item.alerts);
 
       $('mobSpecsBar').innerHTML = `
         <div class="spec-cell"><strong>${item.m2} m²</strong><span>Superficie</span></div>
@@ -934,7 +1134,10 @@
       $('mobFeaturesList').innerHTML = (item.features || [])
         .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
         .join('');
-      $('mobListingDesc').textContent = item.description || '';
+      if (state.lastMobDescKey !== roundKey) {
+        state.lastMobDescKey = roundKey;
+        setupDescToggle('mobListingDesc', 'btnMobToggleDesc', item.description || '');
+      }
       $('mobMapCaption').textContent = `Zona aproximada: ${item.ubication || item.neighborhood || item.municipalityName}, ${item.municipalityName}`;
       $('mobTvPhotoControls').classList.toggle('hidden', !me.isController);
 
@@ -959,9 +1162,9 @@
 
       if (myEntry && myEntry.guess !== null) {
         $('mobMyResultBox').innerHTML = `
-          <div>Tu apuesta: <strong>${formatEuro(myEntry.guess, op)}</strong></div>
+          <div>Tu apuesta: <strong>${formatEuro(myEntry.guess, op)}</strong> (${myEntry.responseSec ?? '—'}s)</div>
           <div>Desviación: <strong>${myEntry.errorPct}%</strong> (${myEntry.badge})</div>
-          <div>Puntos ganados: <strong>+${myEntry.roundPoints} pts</strong> · Vas <strong>#${myRank}</strong></div>
+          <div>Puntos ganados: <strong>+${myEntry.roundPoints} pts</strong>${myEntry.speedPoints ? ` (+${myEntry.speedPoints} velocidad)` : ''} · Vas <strong>#${myRank}</strong></div>
         `;
       } else {
         $('mobMyResultBox').innerHTML = `<div>No llegaste a enviar apuesta en esta ronda. Vas <strong>#${myRank}</strong>.</div>`;
@@ -975,9 +1178,12 @@
 
     if (room.phase === 'finished') {
       const myRank = room.players.findIndex((p) => p.id === me.id) + 1;
+      const myAwards = (room.finalStats?.awards || []).filter((a) => a.player === me.name);
       $('mobFinalSummary').innerHTML = `
+        <div style="width:76px;height:76px;margin:0 auto 8px">${buildMiniCharacterSvg(me.color, myRank)}</div>
         <p>Has terminado en la posición <strong>#${myRank}</strong> con <strong>${me.score} puntos</strong>.</p>
-        ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong></p>` : ''}
+        ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong> · Tiempo medio: <strong>${me.avgResponseSec ?? '—'}s</strong></p>` : ''}
+        ${myAwards.length ? `<p>Premios: <strong>${myAwards.map((a) => escapeHtml(a.title)).join(', ')}</strong></p>` : ''}
       `;
       $('btnMobPlayAgain').classList.toggle('hidden', !me.isController);
     }

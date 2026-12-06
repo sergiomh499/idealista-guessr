@@ -34,15 +34,18 @@ class GameEngine {
         neighborhood: initialSettings.neighborhood || 'all',
         operation: initialSettings.operation || 'sale', // sale | rent
         roundsCount: Number(initialSettings.roundsCount) || 5,
-        timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60
+        timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60,
+        speedBonus: initialSettings.speedBonus !== undefined ? Boolean(initialSettings.speedBonus) : true
       },
-      players: [], // { id, socketId, name, color, score, connected, isController, stats: { totalErrorPct, guessesCount, bestErrorPct, bestRoundTitle } }
+      players: [],
       deck: [],
       currentRoundIndex: -1,
-      guesses: new Map(), // playerId -> { amount, submittedAt }
+      guesses: new Map(), // playerId -> { amount, submittedAt, elapsedMs }
+      roundStartedAt: null,
       roundEndsAt: null,
       timerHandle: null,
       lastRoundResults: null,
+      finalStats: null,
       activePhotoIndex: 0
     };
     this.rooms.set(code, room);
@@ -87,6 +90,9 @@ class GameEngine {
       const t = Number(partial.timerSeconds);
       if ([0, 20, 30, 45, 60].includes(t)) room.settings.timerSeconds = t;
     }
+    if (partial.speedBonus !== undefined) {
+      room.settings.speedBonus = Boolean(partial.speedBonus);
+    }
 
     this.broadcastRoom(room);
     return room;
@@ -129,9 +135,15 @@ class GameEngine {
       isController: room.players.length === 0, // El primer móvil tiene control remoto de la sala
       stats: {
         totalErrorPct: 0,
+        totalSignedPct: 0,
+        totalResponseMs: 0,
         guessesCount: 0,
         bestErrorPct: Infinity,
-        bestRoundTitle: ''
+        bestRoundTitle: '',
+        worstErrorPct: -1,
+        worstRoundTitle: '',
+        speedBonusTotal: 0,
+        roundsWon: 0
       }
     };
 
@@ -175,9 +187,15 @@ class GameEngine {
       p.score = 0;
       p.stats = {
         totalErrorPct: 0,
+        totalSignedPct: 0,
+        totalResponseMs: 0,
         guessesCount: 0,
         bestErrorPct: Infinity,
-        bestRoundTitle: ''
+        bestRoundTitle: '',
+        worstErrorPct: -1,
+        worstRoundTitle: '',
+        speedBonusTotal: 0,
+        roundsWon: 0
       };
     }
 
@@ -262,6 +280,7 @@ class GameEngine {
     if (room.currentRoundIndex >= room.deck.length) {
       room.phase = 'finished';
       room.roundEndsAt = null;
+      room.finalStats = this.computeFinalStats(room);
       this.broadcastRoom(room);
       return;
     }
@@ -269,7 +288,9 @@ class GameEngine {
     room.phase = 'guessing';
     room.guesses = new Map();
     room.lastRoundResults = null;
+    room.finalStats = null;
     room.activePhotoIndex = 0;
+    room.roundStartedAt = Date.now();
 
     if (room.settings.timerSeconds > 0) {
       room.roundEndsAt = Date.now() + room.settings.timerSeconds * 1000;
@@ -304,9 +325,11 @@ class GameEngine {
       return { error: 'Introduce un precio válido mayor que 0 €.' };
     }
 
+    const now = Date.now();
     room.guesses.set(player.id, {
       amount,
-      submittedAt: Date.now()
+      submittedAt: now,
+      elapsedMs: room.roundStartedAt ? Math.max(200, now - room.roundStartedAt) : 5000
     });
 
     const connectedPlayers = room.players.filter((p) => p.connected);
@@ -343,8 +366,10 @@ class GameEngine {
           guess: null,
           diff: null,
           errorPct: null,
+          responseSec: null,
           basePoints: 0,
           bonusPoints: 0,
+          speedPoints: 0,
           roundPoints: 0,
           badge: 'Sin apuesta'
         };
@@ -353,6 +378,8 @@ class GameEngine {
       const diff = g.amount - realPrice;
       const absDiff = Math.abs(diff);
       const errorPct = (absDiff / realPrice) * 100;
+      const signedPct = (diff / realPrice) * 100;
+      const responseSec = Number((g.elapsedMs / 1000).toFixed(1));
 
       let basePoints = 0;
       let badge = '';
@@ -367,11 +394,32 @@ class GameEngine {
         else badge = diff > 0 ? 'Te pasaste' : 'Te quedaste corto';
       }
 
+      // Bonus de velocidad (solo si está activado y el acierto es razonable: <= 30% error)
+      let speedPoints = 0;
+      if (room.settings.speedBonus && errorPct <= 30) {
+        if (room.settings.timerSeconds > 0) {
+          const remainingRatio = Math.max(0, 1 - g.elapsedMs / (room.settings.timerSeconds * 1000));
+          speedPoints = Math.round(100 * Math.pow(remainingRatio, 1.2));
+        } else {
+          // Sin límite de tiempo: bonus suave según rapidez (< 10s = +80, < 20s = +50, < 35s = +25)
+          if (responseSec <= 10) speedPoints = 80;
+          else if (responseSec <= 20) speedPoints = 50;
+          else if (responseSec <= 35) speedPoints = 25;
+        }
+      }
+
       p.stats.totalErrorPct += errorPct;
+      p.stats.totalSignedPct += signedPct;
+      p.stats.totalResponseMs += g.elapsedMs;
       p.stats.guessesCount += 1;
+      p.stats.speedBonusTotal += speedPoints;
       if (errorPct < p.stats.bestErrorPct) {
         p.stats.bestErrorPct = errorPct;
         p.stats.bestRoundTitle = listing.title;
+      }
+      if (errorPct > p.stats.worstErrorPct) {
+        p.stats.worstErrorPct = errorPct;
+        p.stats.worstRoundTitle = listing.title;
       }
 
       return {
@@ -381,9 +429,11 @@ class GameEngine {
         guess: g.amount,
         diff,
         errorPct: Number(errorPct.toFixed(1)),
+        responseSec,
         basePoints,
         bonusPoints: 0,
-        roundPoints: basePoints,
+        speedPoints,
+        roundPoints: basePoints + speedPoints,
         badge
       };
     });
@@ -394,6 +444,11 @@ class GameEngine {
       const winner = validEntries[0];
       winner.bonusPoints = 50;
       winner.roundPoints += 50;
+      const wp = room.players.find((pl) => pl.id === winner.playerId);
+      if (wp) wp.stats.roundsWon += 1;
+    } else if (validEntries.length === 1) {
+      const wp = room.players.find((pl) => pl.id === validEntries[0].playerId);
+      if (wp) wp.stats.roundsWon += 1;
     }
 
     for (const entry of entries) {
@@ -410,6 +465,82 @@ class GameEngine {
     };
 
     this.broadcastRoom(room);
+  }
+
+  computeFinalStats(room) {
+    const active = room.players.filter((p) => p.stats.guessesCount > 0);
+    const awards = [];
+
+    if (active.length > 0) {
+      // 1. Ojo de Águila (mejor acierto individual)
+      const sniper = [...active].sort((a, b) => a.stats.bestErrorPct - b.stats.bestErrorPct)[0];
+      awards.push({
+        id: 'sniper',
+        title: 'Ojo de Águila',
+        player: sniper.name,
+        color: sniper.color,
+        detail: `${sniper.stats.bestErrorPct.toFixed(1)}% error en "${sniper.stats.bestRoundTitle}"`
+      });
+
+      // 2. El Más Rápido (menor tiempo medio de respuesta)
+      const fastest = [...active].sort(
+        (a, b) => a.stats.totalResponseMs / a.stats.guessesCount - b.stats.totalResponseMs / b.stats.guessesCount
+      )[0];
+      const avgSec = (fastest.stats.totalResponseMs / fastest.stats.guessesCount / 1000).toFixed(1);
+      awards.push({
+        id: 'fastest',
+        title: 'El Más Rápido',
+        player: fastest.name,
+        color: fastest.color,
+        detail: `${avgSec}s de media${fastest.stats.speedBonusTotal > 0 ? ` (+${fastest.stats.speedBonusTotal} pts)` : ''}`
+      });
+
+      // 3. El Más Optimista (mayor desviación media positiva)
+      const highBias = [...active].sort(
+        (a, b) => b.stats.totalSignedPct / b.stats.guessesCount - a.stats.totalSignedPct / a.stats.guessesCount
+      )[0];
+      const highAvg = highBias.stats.totalSignedPct / highBias.stats.guessesCount;
+      if (highAvg > 2) {
+        awards.push({
+          id: 'optimist',
+          title: 'El Más Optimista',
+          player: highBias.name,
+          color: highBias.color,
+          detail: `+${highAvg.toFixed(1)}% por encima de media`
+        });
+      }
+
+      // 4. El Regateador (mayor desviación media negativa)
+      const lowBias = [...active].sort(
+        (a, b) => a.stats.totalSignedPct / a.stats.guessesCount - b.stats.totalSignedPct / b.stats.guessesCount
+      )[0];
+      const lowAvg = lowBias.stats.totalSignedPct / lowBias.stats.guessesCount;
+      if (lowAvg < -2) {
+        awards.push({
+          id: 'bargain',
+          title: 'El Regateador',
+          player: lowBias.name,
+          color: lowBias.color,
+          detail: `${lowAvg.toFixed(1)}% por debajo de media`
+        });
+      }
+    }
+
+    const prices = room.deck.map((d) => d.price).filter((p) => Number.isFinite(p) && p > 0);
+    const avgPrice = prices.length ? Math.round(prices.reduce((a, b) => a + b, 0) / prices.length) : 0;
+    const sortedDeck = [...room.deck].filter((d) => d.price > 0).sort((a, b) => a.price - b.price);
+    const cheapest = sortedDeck[0] ? { title: sortedDeck[0].title, price: sortedDeck[0].price } : null;
+    const mostExpensive = sortedDeck.length
+      ? { title: sortedDeck[sortedDeck.length - 1].title, price: sortedDeck[sortedDeck.length - 1].price }
+      : null;
+
+    return {
+      awards,
+      avgPrice,
+      cheapest,
+      mostExpensive,
+      roundsPlayed: room.deck.length
+    };
   }
 
   returnToLobby(code) {
@@ -463,7 +594,9 @@ class GameEngine {
           isController: p.isController,
           hasGuessed: room.guesses.has(p.id),
           avgErrorPct: p.stats.guessesCount > 0 ? Number((p.stats.totalErrorPct / p.stats.guessesCount).toFixed(1)) : null,
-          bestErrorPct: Number.isFinite(p.stats.bestErrorPct) ? Number(p.stats.bestErrorPct.toFixed(1)) : null
+          avgResponseSec: p.stats.guessesCount > 0 ? Number((p.stats.totalResponseMs / p.stats.guessesCount / 1000).toFixed(1)) : null,
+          bestErrorPct: Number.isFinite(p.stats.bestErrorPct) ? Number(p.stats.bestErrorPct.toFixed(1)) : null,
+          speedBonusTotal: p.stats.speedBonusTotal || 0
         }))
         .sort((a, b) => b.score - a.score),
       roundNumber: room.currentRoundIndex + 1,
@@ -472,6 +605,7 @@ class GameEngine {
       activePhotoIndex: room.activePhotoIndex,
       currentListing,
       lastRoundResults: room.lastRoundResults,
+      finalStats: room.finalStats,
       serverNow: Date.now()
     };
   }
