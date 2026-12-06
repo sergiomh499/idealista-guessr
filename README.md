@@ -127,6 +127,15 @@ docker compose up -d
 └── LICENSE
 ```
 
+## English Summary
+
+**Tasador** is an open-source, Jackbox/Kahoot-style **Spanish real estate price guessing party game** built with Node.js, Express, Socket.IO, and Leaflet.
+
+- **TV / Chromecast + up to 6 phones:** Cast the shared lobby & listing gallery to a TV while players join via QR code and submit secret price guesses from their phones.
+- **Live real Spanish listings (no API key):** Pulls real sale & rent listings with photos via official Spanish INE municipality codes (including all 179 Madrid municipalities), plus a 1-click Idealista browser bookmarklet importer.
+- **Interactive map & `€/m²` calculator:** Built-in Leaflet/OpenStreetMap location view and two-way `m² × €/m²` calculator on every player's phone.
+- **Official Spanish Catastro + AVM valuation engine:** Look up any Spanish street address or Cadastral Reference (*Referencia Catastral*) to fetch official `m²`, build year, floor, GPS coordinates, and run a spatial Haversine + IQR + hedonic Automated Valuation Model.
+
 ## Licencia
 
 Distribuido bajo licencia [MIT](LICENSE).

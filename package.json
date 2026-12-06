@@ -2,6 +2,29 @@
   "name": "tasador",
   "version": "1.0.0",
   "description": "Tasador: juego web multijugador (TV/Chromecast + móviles) para adivinar precios reales de viviendas en España con Fotocasa, Catastro y tasación AVM",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sergiomh499/idealista-guessr.git"
+  },
+  "keywords": [
+    "real-estate",
+    "spain",
+    "idealista",
+    "fotocasa",
+    "catastro",
+    "avm",
+    "house-price-game",
+    "party-game",
+    "chromecast",
+    "jackbox-style",
+    "multiplayer",
+    "socketio",
+    "leaflet",
+    "tailscale",
+    "tasacion-inmobiliaria",
+    "juego-inmobiliario"
+  ],
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js"
