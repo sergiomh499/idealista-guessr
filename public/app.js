@@ -935,14 +935,28 @@
 
     if (room.phase === 'finished') {
       const winner = room.players[0];
-      const taglines = [
-        'Agente inmobiliario de la noche',
-        'Ojo clínico para el ladrillo',
-        'Tasador oficial del grupo',
-        'Imbatible calculando €/m²'
+      const winnerTitles = [
+        'Especulador Supremo',
+        'Fondo Buitre Honorífico',
+        'El Warren Buffett del Ladrillo',
+        'CEO de la Burbuja Inmobiliaria',
+        'Dueño de medio municipio',
+        'Te compra el piso sin verlo'
       ];
+      const secondTitles = [
+        'Se quedó a unas arras',
+        'El de la contraoferta',
+        'Agente inmobiliario en prácticas'
+      ];
+      const thirdTitles = [
+        'Le da para una plaza de garaje',
+        'Al menos paga el IBI',
+        'Vive de alquiler pero con criterio'
+      ];
+      const seed = (winner?.score || 0) + room.players.length;
+      const winnerTitle = winnerTitles[seed % winnerTitles.length];
       $('tvWinnerTagline').textContent = winner
-        ? `${winner.name}: ${taglines[winner.score % taglines.length]}`
+        ? `${winner.name} — ${winnerTitle}`
         : 'Fin de partida';
       const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
       $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}${barrioText}`;
@@ -955,11 +969,18 @@
         .map((p) => {
           const realPos = room.players.findIndex((x) => x.id === p.id) + 1;
           const posClass = realPos === 1 ? 'first' : realPos === 2 ? 'second' : 'third';
+          const roleJoke =
+            realPos === 1
+              ? winnerTitle
+              : realPos === 2
+                ? secondTitles[seed % secondTitles.length]
+                : thirdTitles[seed % thirdTitles.length];
           return `
             <div class="podium-place ${posClass}">
               <div class="mini-char-wrap">${buildMiniCharacterSvg(p.color, realPos)}</div>
               <span class="podium-rank-pill">#${realPos}</span>
               <strong>${escapeHtml(p.name)}</strong>
+              <span class="podium-joke">${escapeHtml(roleJoke)}</span>
               <div class="podium-score">${p.score} pts</div>
               <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}${p.avgResponseSec !== null ? ` · ${p.avgResponseSec}s` : ''}</small>
             </div>`;

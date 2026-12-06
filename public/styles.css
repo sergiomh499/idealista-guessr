@@ -1252,6 +1252,13 @@ textarea {
   margin-top: 2px;
 }
 
+.podium-joke {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
 .podium-score {
   font-weight: 800;
   font-size: 1.05rem;

@@ -390,13 +390,16 @@ class GameEngine {
       let badge = '';
       if (errorPct <= 1) {
         basePoints = 1000;
-        badge = '¡Clavado!';
+        badge = '¡CLAVADO! ¿Eres el dueño?';
       } else {
         basePoints = Math.round(1000 * Math.exp(-3.0 * (absDiff / realPrice)));
-        if (errorPct <= 5) badge = 'Casi exacto';
-        else if (errorPct <= 12) badge = 'Muy cerca';
-        else if (errorPct <= 25) badge = 'Buen ojo';
-        else badge = diff > 0 ? 'Te pasaste' : 'Te quedaste corto';
+        if (errorPct <= 5) badge = 'Ojo de tasador';
+        else if (errorPct <= 12) badge = 'Casi firmas las arras';
+        else if (errorPct <= 25) badge = 'Ni tan mal';
+        else if (diff > 0 && errorPct > 60) badge = '¡Te flipaste, fondo buitre!';
+        else if (diff > 0) badge = 'Precio de inmobiliaria cara';
+        else if (errorPct > 45) badge = 'Eso era en 2012, amigo';
+        else badge = 'Regateo agresivo';
       }
 
       // Bonus de velocidad (solo si está activado y el acierto es razonable: <= 30% error)
@@ -474,33 +477,34 @@ class GameEngine {
 
   computeFinalStats(room) {
     const active = room.players.filter((p) => p.stats.guessesCount > 0);
+    const ranked = [...room.players].sort((a, b) => b.score - a.score);
     const awards = [];
 
     if (active.length > 0) {
-      // 1. Ojo de Águila (mejor acierto individual)
+      // 1. Mejor acierto individual
       const sniper = [...active].sort((a, b) => a.stats.bestErrorPct - b.stats.bestErrorPct)[0];
       awards.push({
         id: 'sniper',
-        title: 'Ojo de Águila',
+        title: 'Tasador del Banco de España',
         player: sniper.name,
         color: sniper.color,
-        detail: `${sniper.stats.bestErrorPct.toFixed(1)}% error en "${sniper.stats.bestRoundTitle}"`
+        detail: `${sniper.stats.bestErrorPct.toFixed(1)}% de error en "${sniper.stats.bestRoundTitle}"`
       });
 
-      // 2. El Más Rápido (menor tiempo medio de respuesta)
+      // 2. El más rápido
       const fastest = [...active].sort(
         (a, b) => a.stats.totalResponseMs / a.stats.guessesCount - b.stats.totalResponseMs / b.stats.guessesCount
       )[0];
       const avgSec = (fastest.stats.totalResponseMs / fastest.stats.guessesCount / 1000).toFixed(1);
       awards.push({
         id: 'fastest',
-        title: 'El Más Rápido',
+        title: 'Dedo de Arras',
         player: fastest.name,
         color: fastest.color,
-        detail: `${avgSec}s de media${fastest.stats.speedBonusTotal > 0 ? ` (+${fastest.stats.speedBonusTotal} pts)` : ''}`
+        detail: `Señaliza en ${avgSec}s sin mirar humedades${fastest.stats.speedBonusTotal > 0 ? ` (+${fastest.stats.speedBonusTotal} pts)` : ''}`
       });
 
-      // 3. El Más Optimista (mayor desviación media positiva)
+      // 3. El que más infla precios
       const highBias = [...active].sort(
         (a, b) => b.stats.totalSignedPct / b.stats.guessesCount - a.stats.totalSignedPct / a.stats.guessesCount
       )[0];
@@ -508,14 +512,14 @@ class GameEngine {
       if (highAvg > 2) {
         awards.push({
           id: 'optimist',
-          title: 'El Más Optimista',
+          title: 'Inflador de Burbujas',
           player: highBias.name,
           color: highBias.color,
-          detail: `+${highAvg.toFixed(1)}% por encima de media`
+          detail: `+${highAvg.toFixed(1)}% de media: le pondría "con encanto" a un zulo`
         });
       }
 
-      // 4. El Regateador (mayor desviación media negativa)
+      // 4. El regateador
       const lowBias = [...active].sort(
         (a, b) => a.stats.totalSignedPct / a.stats.guessesCount - b.stats.totalSignedPct / b.stats.guessesCount
       )[0];
@@ -523,10 +527,34 @@ class GameEngine {
       if (lowAvg < -2) {
         awards.push({
           id: 'bargain',
-          title: 'El Regateador',
+          title: 'El de "te doy 50k en mano"',
           player: lowBias.name,
           color: lowBias.color,
-          detail: `${lowAvg.toFixed(1)}% por debajo de media`
+          detail: `${lowAvg.toFixed(1)}% por debajo: sigue creyendo que es 2013`
+        });
+      }
+
+      // 5. Mayor patinazo de la noche
+      const worst = [...active].sort((a, b) => b.stats.worstErrorPct - a.stats.worstErrorPct)[0];
+      if (worst && worst.stats.worstErrorPct >= 25) {
+        awards.push({
+          id: 'miss',
+          title: 'Ciego de Ladrillo',
+          player: worst.name,
+          color: worst.color,
+          detail: `${worst.stats.worstErrorPct.toFixed(1)}% de desvío en "${worst.stats.worstRoundTitle}"`
+        });
+      }
+
+      // 6. Farolillo rojo (si hay al menos 3 jugadores)
+      if (ranked.length >= 3) {
+        const last = ranked[ranked.length - 1];
+        awards.push({
+          id: 'last',
+          title: 'Hipoteca a 99 años',
+          player: last.name,
+          color: last.color,
+          detail: 'Al menos no tendrá que pagar plusvalía hoy'
         });
       }
     }
