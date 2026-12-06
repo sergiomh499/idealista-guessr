@@ -3,7 +3,7 @@ const CATASTRO_BASE = 'https://ovc.catastro.meh.es/OVCServWeb/OVCWcfCallejero';
 async function fetchJson(url, headers = {}) {
   const res = await fetch(url, {
     headers: {
-      'User-Agent': 'PrecioJustoInmobiliaria/1.0',
+      'User-Agent': 'Tasador/1.0',
       Accept: 'application/json',
       ...headers
     },

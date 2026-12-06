@@ -1,6 +1,6 @@
 <div align="center">
 
-# Precio Justo · Edición Inmobiliaria
+# Tasador
 
 **Juego web multijugador (TV / Chromecast + hasta 6 móviles) para adivinar precios reales de viviendas en España**
 
@@ -36,7 +36,7 @@ Proyecta la pantalla de la sala en tu **TV / Chromecast** y deja que hasta **6 a
 <details>
 <summary>Ver captura de portada (selección TV vs Móvil)</summary>
 
-![Portada de Precio Justo Inmobiliaria](docs/screenshots/01-landing.png)
+![Portada de Tasador](docs/screenshots/01-landing.png)
 
 </details>
 

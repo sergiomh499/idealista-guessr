@@ -1,7 +1,7 @@
 {
-  "name": "idealista-guessr",
+  "name": "tasador",
   "version": "1.0.0",
-  "description": "Juego web multijugador para adivinar precios de viviendas en España (TV/Chromecast + móviles + Tailscale)",
+  "description": "Tasador: juego web multijugador (TV/Chromecast + móviles) para adivinar precios reales de viviendas en España con Fotocasa, Catastro y tasación AVM",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js"

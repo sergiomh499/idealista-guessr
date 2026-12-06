@@ -87,10 +87,16 @@ a:focus-visible {
   border-radius: var(--radius-sm);
 }
 
-.brand-mark {
+.brand-mark,
+.brand-mark-svg {
   width: 36px;
   height: 36px;
   border-radius: var(--radius-sm);
+  display: block;
+  flex-shrink: 0;
+}
+
+.brand-mark {
   background: var(--ink);
   color: var(--lime);
   display: grid;

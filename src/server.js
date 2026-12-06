@@ -253,7 +253,7 @@ io.on('connection', (socket) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n🏠 Precio Justo Idealista escuchando en http://0.0.0.0:${PORT}`);
+  console.log(`\n🏠 Tasador escuchando en http://0.0.0.0:${PORT}`);
   const fakeReq = { headers: {}, protocol: 'http', get: () => `localhost:${PORT}` };
   const net = getNetworkEndpoints(fakeReq);
   if (net.lanUrl) console.log(`   Red local Wi-Fi : ${net.lanUrl}`);

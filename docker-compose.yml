@@ -1,7 +1,7 @@
 services:
-  idealista-guessr:
+  tasador:
     build: .
-    container_name: idealista-guessr
+    container_name: tasador
     restart: unless-stopped
     ports:
       - "3000:3000"
