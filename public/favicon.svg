@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="tasador">
-  <rect width="128" height="128" rx="28" fill="#1B1E23"/>
-  <path d="M26 55L64 25L102 55" fill="none" stroke="#DFF74D" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M51 52V88C51 96 56 101 65 101H72" fill="none" stroke="#DFF74D" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M38 66H71" fill="none" stroke="#DFF74D" stroke-width="10" stroke-linecap="round"/>
-  <circle cx="92" cy="95" r="9.5" fill="#B62682"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" aria-label="tasador" role="img" viewBox="0 0 128 128"><rect width="128" height="128" fill="#1B1E23" rx="28"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-linejoin="round" stroke-width="11" d="M26 55L64 25L102 55"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-linejoin="round" stroke-width="11" d="M51 52V88C51 96 56 101 65 101H72"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-width="10" d="M38 66H71"/><circle cx="92" cy="95" r="9.5" fill="#B62682"/></svg>

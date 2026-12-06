@@ -1,12 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 404 116" role="img" aria-label="tasador — juego inmobiliario">
-  <rect x="0" y="0" width="404" height="116" rx="22" fill="#DFF74D"/>
-  <g transform="translate(20, 18)">
-    <rect width="80" height="80" rx="18" fill="#1B1E23"/>
-    <path d="M16 35L40 16L64 35" fill="none" stroke="#DFF74D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M32 33V55C32 60 35 63 41 63H45" fill="none" stroke="#DFF74D" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M24 41H44" fill="none" stroke="#DFF74D" stroke-width="6.5" stroke-linecap="round"/>
-    <circle cx="58" cy="60" r="6" fill="#B62682"/>
-  </g>
-  <text x="118" y="71" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="60" font-weight="800" letter-spacing="-2.4" fill="#1B1E23">tasador<tspan fill="#B62682">.</tspan></text>
-  <text x="120" y="95" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" letter-spacing="1.4" fill="#3B4220">JUEGO INMOBILIARIO · ESPAÑA</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" aria-label="tasador — juego inmobiliario" role="img" viewBox="0 0 404 116"><rect width="404" height="116" x="0" y="0" fill="#DFF74D" rx="22"/><g transform="translate(20, 18)"><rect width="80" height="80" fill="#1B1E23" rx="18"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" d="M16 35L40 16L64 35"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" d="M32 33V55C32 60 35 63 41 63H45"/><path fill="none" stroke="#DFF74D" stroke-linecap="round" stroke-width="6.5" d="M24 41H44"/><circle cx="58" cy="60" r="6" fill="#B62682"/></g><text x="118" y="71" fill="#1B1E23" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="60" font-weight="800" letter-spacing="-2.4">tasador<tspan fill="#B62682">.</tspan></text><text x="120" y="95" fill="#3B4220" font-family="'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="700" letter-spacing="1.4">JUEGO INMOBILIARIO · ESPAÑA</text></svg>
