@@ -423,6 +423,10 @@ textarea {
   margin-bottom: 16px;
 }
 
+.location-picker-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+
 .settings-row {
   display: grid;
   grid-template-columns: 1.5fr 0.85fr 0.85fr;

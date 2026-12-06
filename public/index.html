@@ -123,14 +123,20 @@
             <span class="meta-chip" id="tvCustomCountBadge">0 anuncios reales importados</span>
           </div>
 
-          <div class="location-picker-grid">
+          <div class="location-picker-grid location-picker-3">
             <div class="field-row">
-              <label for="tvSelectCity">Ciudad / Provincia</label>
+              <label for="tvSelectCity">Provincia (52 de España)</label>
               <select id="tvSelectCity"></select>
             </div>
             <div class="field-row">
               <label for="tvSelectMunicipality">Municipio</label>
               <select id="tvSelectMunicipality"></select>
+            </div>
+            <div class="field-row">
+              <label for="tvSelectNeighborhood">Barrio / Distrito</label>
+              <select id="tvSelectNeighborhood">
+                <option value="all">Todos los barrios</option>
+              </select>
             </div>
           </div>
 
@@ -334,12 +340,18 @@
         <div id="mobRemoteControls" class="mob-remote hidden">
           <div class="remote-divider">Control remoto de la TV</div>
           <div class="field-row">
-            <label for="mobSelectCity">Ciudad / Provincia</label>
+            <label for="mobSelectCity">Provincia (52 de España)</label>
             <select id="mobSelectCity"></select>
           </div>
           <div class="field-row">
             <label for="mobSelectMunicipality">Municipio</label>
             <select id="mobSelectMunicipality"></select>
+          </div>
+          <div class="field-row">
+            <label for="mobSelectNeighborhood">Barrio / Distrito</label>
+            <select id="mobSelectNeighborhood">
+              <option value="all">Todos los barrios</option>
+            </select>
           </div>
           <div class="remote-row-2">
             <div class="field-row">

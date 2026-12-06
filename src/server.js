@@ -16,6 +16,7 @@ const {
   hasOfficialApiKeys
 } = require('./idealistaService');
 const { lookupAddressOrCatastro, buildListingFromCatastro } = require('./catastroService');
+const { fetchNeighborhoodsForMunicipality } = require('./fotocasaService');
 const { GameEngine } = require('./gameEngine');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -84,6 +85,18 @@ function getNetworkEndpoints(req) {
 // REST API
 app.get('/api/locations', (_req, res) => {
   res.json({ cities: getCities() });
+});
+
+app.get('/api/neighborhoods', async (req, res) => {
+  try {
+    const cityId = String(req.query.cityId || 'madrid');
+    const municipalityId = String(req.query.municipalityId || 'all');
+    const operation = req.query.operation === 'rent' ? 'rent' : 'sale';
+    const items = await fetchNeighborhoodsForMunicipality({ cityId, municipalityId, operation });
+    res.json({ neighborhoods: items });
+  } catch {
+    res.json({ neighborhoods: [] });
+  }
 });
 
 app.get('/api/network-info', (req, res) => {

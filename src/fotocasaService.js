@@ -183,20 +183,73 @@ async function fetchFotocasaPage(combinedLocationIds, operation, pageNumber = 1)
   return data;
 }
 
-async function fetchLiveFotocasaListings({ cityId, municipalityId, operation = 'sale', count = 10 }) {
+async function fetchNeighborhoodsForMunicipality({ cityId, municipalityId, operation = 'sale' }) {
+  const { city, municipality } = findLocation(cityId, municipalityId);
+  if (!municipality || !municipality.ineCode) {
+    return [];
+  }
+
+  const combinedLocationIds = `724,0,0,0,0,${municipality.ineCode},0,0,0`;
+  const barrioMap = new Map();
+
+  for (const page of [1, 2]) {
+    try {
+      const data = await fetchFotocasaPage(combinedLocationIds, operation, page);
+      const estates = Array.isArray(data.realEstates) ? data.realEstates : [];
+      for (const raw of estates) {
+        const loc = raw.address?.location || {};
+        const name = (loc.level8 || loc.level7 || '').trim();
+        if (!name || name.toLowerCase() === municipality.name.toLowerCase()) continue;
+        const key = name.toLowerCase();
+        const prev = barrioMap.get(key);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          barrioMap.set(key, {
+            name,
+            level7Id: Number(loc.level7Id) || 0,
+            level8Id: Number(loc.level8Id) || 0,
+            count: 1
+          });
+        }
+      }
+      if (estates.length < 25) break;
+    } catch {
+      break;
+    }
+  }
+
+  return [...barrioMap.values()]
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'))
+    .slice(0, 40);
+}
+
+async function fetchLiveFotocasaListings({ cityId, municipalityId, neighborhood = 'all', operation = 'sale', count = 10 }) {
   const { city, municipality } = findLocation(cityId, municipalityId);
 
   const combinedLocationIds = municipality && municipality.ineCode
     ? `724,0,0,0,0,${municipality.ineCode},0,0,0`
     : `724,0,${city.provinceIne},0,0,0,0,0,0`;
 
-  // Pedimos primero la página 1 para saber cuántos anuncios reales hay y luego mezclamos con otra página aleatoria
+  const hasBarrioFilter = Boolean(neighborhood && neighborhood !== 'all');
+  const normBarrio = hasBarrioFilter ? neighborhood.trim().toLowerCase() : '';
+
   const page1 = await fetchFotocasaPage(combinedLocationIds, operation, 1);
   const totalCount = Number(page1.count) || 0;
   let rawPool = Array.isArray(page1.realEstates) ? [...page1.realEstates] : [];
 
   const maxPage = Math.min(12, Math.max(1, Math.floor(totalCount / 30)));
-  if (maxPage >= 2) {
+  if (hasBarrioFilter && maxPage >= 2) {
+    // Si hay filtro de barrio, inspeccionamos hasta 4 páginas para juntar suficientes pisos de ese barrio
+    for (let p = 2; p <= Math.min(4, maxPage); p++) {
+      try {
+        const extra = await fetchFotocasaPage(combinedLocationIds, operation, p);
+        if (Array.isArray(extra.realEstates)) rawPool.push(...extra.realEstates);
+      } catch {
+        break;
+      }
+    }
+  } else if (maxPage >= 2) {
     const randomPage = 2 + Math.floor(Math.random() * (maxPage - 1));
     try {
       const extra = await fetchFotocasaPage(combinedLocationIds, operation, randomPage);
@@ -217,15 +270,26 @@ async function fetchLiveFotocasaListings({ cityId, municipalityId, operation = '
     if (item) mapped.push(item);
   }
 
-  // Barajar para variedad en cada partida
+  // Barajar
   for (let i = mapped.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [mapped[i], mapped[j]] = [mapped[j], mapped[i]];
+  }
+
+  if (hasBarrioFilter) {
+    const exact = mapped.filter(
+      (it) =>
+        (it.neighborhood || '').toLowerCase().includes(normBarrio) ||
+        (it.ubication || '').toLowerCase().includes(normBarrio)
+    );
+    const rest = mapped.filter((it) => !exact.includes(it));
+    return [...exact, ...rest].slice(0, count);
   }
 
   return mapped.slice(0, count);
 }
 
 module.exports = {
-  fetchLiveFotocasaListings
+  fetchLiveFotocasaListings,
+  fetchNeighborhoodsForMunicipality
 };

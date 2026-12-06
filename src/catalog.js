@@ -180,7 +180,7 @@ function generateListing(city, municipality, operation, index) {
   const m2 = randInt(archetype.minM2, archetype.maxM2);
   const rooms = randInt(archetype.roomsRange[0], archetype.roomsRange[1]);
   const baths = randInt(archetype.bathsRange[0], archetype.bathsRange[1]);
-  const neighborhood = pick(municipality.neighborhoods);
+  const neighborhood = pick(municipality.neighborhoods || ['Centro', 'Ensanche', 'Zona Norte', 'Zona Sur']);
   const floor = pick(archetype.floors);
 
   // Variación realista por barrio y estado (±18%)

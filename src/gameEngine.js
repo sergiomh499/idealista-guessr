@@ -30,7 +30,8 @@ class GameEngine {
       phase: 'lobby', // lobby | guessing | reveal | finished
       settings: {
         cityId: initialSettings.cityId || 'madrid',
-        municipalityId: initialSettings.municipalityId || 'madrid-capital',
+        municipalityId: initialSettings.municipalityId || 'madrid-capital-28079',
+        neighborhood: initialSettings.neighborhood || 'all',
         operation: initialSettings.operation || 'sale', // sale | rent
         roundsCount: Number(initialSettings.roundsCount) || 5,
         timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60
@@ -65,8 +66,14 @@ class GameEngine {
         partial.municipalityId === 'all' ||
         city.municipalities.some((m) => m.id === partial.municipalityId);
       room.settings.municipalityId = validMuni ? partial.municipalityId : city.municipalities[0].id;
+      room.settings.neighborhood = 'all';
     } else if (partial.municipalityId) {
       room.settings.municipalityId = partial.municipalityId;
+      room.settings.neighborhood = 'all';
+    }
+
+    if (partial.neighborhood !== undefined) {
+      room.settings.neighborhood = String(partial.neighborhood || 'all').trim() || 'all';
     }
 
     if (partial.operation === 'sale' || partial.operation === 'rent') {
@@ -181,6 +188,7 @@ class GameEngine {
       const liveFotocasa = await fetchLiveFotocasaListings({
         cityId: room.settings.cityId,
         municipalityId: room.settings.municipalityId,
+        neighborhood: room.settings.neighborhood || 'all',
         operation: room.settings.operation,
         count: room.settings.roundsCount + 4
       });
@@ -442,7 +450,8 @@ class GameEngine {
       settings: {
         ...room.settings,
         cityName: city.name,
-        municipalityName: municipality ? municipality.name : 'Todos los municipios'
+        municipalityName: municipality ? municipality.name : 'Todos los municipios',
+        neighborhoodLabel: room.settings.neighborhood && room.settings.neighborhood !== 'all' ? room.settings.neighborhood : 'Todos los barrios'
       },
       players: room.players
         .map((p) => ({

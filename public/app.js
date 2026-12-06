@@ -19,7 +19,9 @@
     mobMap: null,
     mobMapLayer: null,
     mobMapKey: null,
-    lastCatastroData: null
+    lastCatastroData: null,
+    neighborhoodCache: {},
+    lastLoadedBarrioKey: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -89,6 +91,47 @@
     selectEl.innerHTML = state.cities
       .map((c) => `<option value="${c.id}">${c.name}</option>`)
       .join('');
+  }
+
+  async function loadNeighborhoodsFor(cityId, municipalityId, operation, selectedValue = 'all') {
+    const key = `${cityId}|${municipalityId}|${operation}`;
+    const tvSel = $('tvSelectNeighborhood');
+    const mobSel = $('mobSelectNeighborhood');
+
+    const renderOpts = (list) => {
+      const opts =
+        '<option value="all">Todos los barrios</option>' +
+        list.map((b) => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)} (${b.count})</option>`).join('');
+      tvSel.innerHTML = opts;
+      mobSel.innerHTML = opts;
+      const exists = selectedValue === 'all' || list.some((b) => b.name === selectedValue);
+      const val = exists ? selectedValue : 'all';
+      tvSel.value = val;
+      mobSel.value = val;
+    };
+
+    if (!municipalityId || municipalityId === 'all') {
+      renderOpts([]);
+      return;
+    }
+
+    if (state.neighborhoodCache[key]) {
+      renderOpts(state.neighborhoodCache[key]);
+      return;
+    }
+
+    tvSel.innerHTML = '<option value="all">Cargando barrios...</option>';
+    mobSel.innerHTML = '<option value="all">Cargando barrios...</option>';
+    try {
+      const res = await fetch(
+        `/api/neighborhoods?cityId=${encodeURIComponent(cityId)}&municipalityId=${encodeURIComponent(municipalityId)}&operation=${encodeURIComponent(operation)}`
+      ).then((r) => r.json());
+      const list = Array.isArray(res.neighborhoods) ? res.neighborhoods : [];
+      state.neighborhoodCache[key] = list;
+      renderOpts(list);
+    } catch {
+      renderOpts([]);
+    }
   }
 
   function populateMunicipalitySelect(selectEl, cityId, includeAll = true) {
@@ -211,11 +254,18 @@
     const city = state.cities.find((c) => c.id === cityId);
     const firstMuni = city?.municipalities[0]?.id || 'all';
     $('tvSelectMunicipality').value = firstMuni;
-    emitSettings({ cityId, municipalityId: firstMuni });
+    emitSettings({ cityId, municipalityId: firstMuni, neighborhood: 'all' });
+    loadNeighborhoodsFor(cityId, firstMuni, state.room?.settings.operation || 'sale', 'all');
   });
 
   $('tvSelectMunicipality').addEventListener('change', (e) => {
-    emitSettings({ municipalityId: e.target.value });
+    const muniId = e.target.value;
+    emitSettings({ municipalityId: muniId, neighborhood: 'all' });
+    loadNeighborhoodsFor($('tvSelectCity').value, muniId, state.room?.settings.operation || 'sale', 'all');
+  });
+
+  $('tvSelectNeighborhood').addEventListener('change', (e) => {
+    emitSettings({ neighborhood: e.target.value });
   });
 
   $('tvOpGroup').addEventListener('click', (e) => {
@@ -254,11 +304,18 @@
     const city = state.cities.find((c) => c.id === cityId);
     const firstMuni = city?.municipalities[0]?.id || 'all';
     $('mobSelectMunicipality').value = firstMuni;
-    emitSettings({ cityId, municipalityId: firstMuni });
+    emitSettings({ cityId, municipalityId: firstMuni, neighborhood: 'all' });
+    loadNeighborhoodsFor(cityId, firstMuni, state.room?.settings.operation || 'sale', 'all');
   });
 
   $('mobSelectMunicipality').addEventListener('change', (e) => {
-    emitSettings({ municipalityId: e.target.value });
+    const muniId = e.target.value;
+    emitSettings({ municipalityId: muniId, neighborhood: 'all' });
+    loadNeighborhoodsFor($('mobSelectCity').value, muniId, state.room?.settings.operation || 'sale', 'all');
+  });
+
+  $('mobSelectNeighborhood').addEventListener('change', (e) => {
+    emitSettings({ neighborhood: e.target.value });
   });
 
   $('mobSelectOp').addEventListener('change', (e) => {
@@ -579,7 +636,16 @@
       });
 
       const opText = room.settings.operation === 'rent' ? 'Alquiler (€/mes)' : 'Compra';
-      $('tvZoneSummary').innerHTML = `Jugando en <strong>${room.settings.cityName} · ${room.settings.municipalityName}</strong> (${opText})`;
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('tvZoneSummary').innerHTML = `Jugando en <strong>${room.settings.cityName} · ${room.settings.municipalityName}${barrioText}</strong> (${opText})`;
+
+      const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
+      if (state.lastLoadedBarrioKey !== bKey) {
+        state.lastLoadedBarrioKey = bKey;
+        loadNeighborhoodsFor(room.settings.cityId, room.settings.municipalityId, room.settings.operation, room.settings.neighborhood || 'all');
+      } else {
+        $('tvSelectNeighborhood').value = room.settings.neighborhood || 'all';
+      }
 
       $('tvPlayersCounter').textContent = `${room.players.length} / ${room.maxPlayers} jugadores`;
       $('btnTvStartGame').disabled = room.players.length === 0;
@@ -805,7 +871,8 @@
 
     if (room.phase === 'lobby') {
       const opText = room.settings.operation === 'rent' ? 'Alquiler' : 'Compra';
-      $('mobLobbyZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName} (${opText}, ${room.settings.roundsCount} rondas)`;
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('mobLobbyZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}${barrioText} (${opText}, ${room.settings.roundsCount} rondas)`;
       $('mobLobbyPlayers').innerHTML = room.players
         .map(
           (p) => `
@@ -824,6 +891,13 @@
         $('mobSelectMunicipality').value = room.settings.municipalityId;
         $('mobSelectOp').value = room.settings.operation;
         $('mobSelectRounds').value = String(room.settings.roundsCount);
+        const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
+        if (state.lastLoadedBarrioKey !== bKey) {
+          state.lastLoadedBarrioKey = bKey;
+          loadNeighborhoodsFor(room.settings.cityId, room.settings.municipalityId, room.settings.operation, room.settings.neighborhood || 'all');
+        } else {
+          $('mobSelectNeighborhood').value = room.settings.neighborhood || 'all';
+        }
       }
     }
 
