@@ -221,8 +221,8 @@
   function updateCustomListingsBadge(count) {
     $('tvCustomCountBadge').textContent =
       count > 0
-        ? `Fotocasa + Pisos.com + ${count} propios`
-        : 'En vivo: Fotocasa + Pisos.com';
+        ? `6 portales en vivo + ${count} propios`
+        : '6 fuentes reales en vivo';
     $('savedCountTab').textContent = String(count);
   }
 
@@ -978,13 +978,22 @@
       const extLink = $('tvRevealExternalLink');
       if (item.url) {
         extLink.href = item.url;
-        extLink.textContent = item.url.includes('fotocasa.es')
+        const u = item.url;
+        extLink.textContent = u.includes('fotocasa.es')
           ? 'Ver anuncio real en Fotocasa'
-          : item.url.includes('pisos.com')
+          : u.includes('pisos.com')
             ? 'Ver anuncio real en Pisos.com'
-            : item.url.includes('sedecatastro.gob.es')
-              ? 'Ver ficha en el Catastro Oficial'
-              : 'Ver anuncio real en Idealista';
+            : u.includes('tecnocasa.es')
+              ? 'Ver anuncio real en Tecnocasa'
+              : u.includes('redpiso.es')
+                ? 'Ver anuncio real en Redpiso'
+                : u.includes('globaliza.com')
+                  ? 'Ver anuncio real en Globaliza'
+                  : u.includes('thinkspain.com')
+                    ? 'Ver anuncio real en ThinkSpain'
+                    : u.includes('sedecatastro.gob.es')
+                      ? 'Ver ficha en el Catastro Oficial'
+                      : 'Ver anuncio real en Idealista';
         extLink.classList.remove('hidden');
       } else {
         extLink.classList.add('hidden');

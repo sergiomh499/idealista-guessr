@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-06
+
+### Añadido
+- **6 fuentes reales de viviendas en vivo sin API key** consultadas en paralelo e intercaladas en cada partida: **Fotocasa**, **Pisos.com**, **Tecnocasa**, **Redpiso**, **Globaliza** y **ThinkSpain** (además del importador de **Idealista** y el modo **Catastro Oficial + AVM**).
+
 ## [1.2.0] - 2026-12-06
 
 ### Añadido

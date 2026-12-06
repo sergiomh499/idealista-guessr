@@ -2,6 +2,12 @@ const { generateRoundDeck } = require('./catalog');
 const { loadCustomListings, fetchFromOfficialIdealistaApi, hasOfficialApiKeys } = require('./idealistaService');
 const { fetchLiveFotocasaListings } = require('./fotocasaService');
 const { fetchLivePisosListings } = require('./pisosService');
+const {
+  fetchTecnocasaListings,
+  fetchRedpisoListings,
+  fetchGlobalizaListings,
+  fetchThinkSpainListings
+} = require('./extraPortalsService');
 const { findLocation } = require('./spainLocations');
 
 const MAX_PLAYERS = 20;
@@ -215,34 +221,39 @@ class GameEngine {
 
     let customListings = loadCustomListings();
 
-    // 1. Fuentes principales en vivo sin API key (en paralelo): Fotocasa + Pisos.com
-    const halfCount = Math.max(3, Math.ceil((room.settings.roundsCount + 4) / 2));
-    const [fcRes, pisosRes] = await Promise.allSettled([
-      fetchLiveFotocasaListings({
-        cityId: room.settings.cityId,
-        municipalityId: room.settings.municipalityId,
-        neighborhood: room.settings.neighborhood || 'all',
-        operation: room.settings.operation,
-        count: room.settings.roundsCount + 2
-      }),
-      fetchLivePisosListings({
-        cityId: room.settings.cityId,
-        municipalityId: room.settings.municipalityId,
-        neighborhood: room.settings.neighborhood || 'all',
-        operation: room.settings.operation,
-        count: halfCount + 2
-      })
+    // 1. 6 fuentes reales en vivo sin API key (en paralelo):
+    // Fotocasa + Pisos.com + Tecnocasa + Redpiso + Globaliza + ThinkSpain
+    const queryOpts = {
+      cityId: room.settings.cityId,
+      municipalityId: room.settings.municipalityId,
+      neighborhood: room.settings.neighborhood || 'all',
+      operation: room.settings.operation
+    };
+    const perPortal = Math.max(3, Math.ceil((room.settings.roundsCount + 4) / 3));
+
+    const results = await Promise.allSettled([
+      fetchLiveFotocasaListings({ ...queryOpts, count: room.settings.roundsCount + 2 }),
+      fetchLivePisosListings({ ...queryOpts, count: perPortal + 2 }),
+      fetchTecnocasaListings({ ...queryOpts, count: perPortal }),
+      fetchRedpisoListings({ ...queryOpts, count: perPortal }),
+      fetchGlobalizaListings({ ...queryOpts, count: perPortal }),
+      // ThinkSpain es provincial: lo incluimos cuando se juega en toda la provincia o en capital
+      room.settings.municipalityId === 'all' || String(room.settings.municipalityId).includes('capital')
+        ? fetchThinkSpainListings({ ...queryOpts, count: perPortal })
+        : Promise.resolve([])
     ]);
 
-    const liveFotocasa = fcRes.status === 'fulfilled' ? fcRes.value : [];
-    const livePisos = pisosRes.status === 'fulfilled' ? pisosRes.value : [];
+    const pools = results
+      .map((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []))
+      .filter((arr) => arr.length > 0);
 
-    // Intercalar anuncios reales de Fotocasa y Pisos.com para máxima variedad en cada partida
+    // Intercalar round-robin para que cada partida mezcle anuncios reales de todos los portales activos
     const interleaved = [];
-    const maxLen = Math.max(liveFotocasa.length, livePisos.length);
+    const maxLen = pools.reduce((m, arr) => Math.max(m, arr.length), 0);
     for (let i = 0; i < maxLen; i++) {
-      if (i < liveFotocasa.length) interleaved.push(liveFotocasa[i]);
-      if (i < livePisos.length) interleaved.push(livePisos[i]);
+      for (const pool of pools) {
+        if (i < pool.length) interleaved.push(pool[i]);
+      }
     }
 
     if (interleaved.length > 0) {
