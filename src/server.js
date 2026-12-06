@@ -17,6 +17,7 @@ const {
 } = require('./idealistaService');
 const { lookupAddressOrCatastro, buildListingFromCatastro } = require('./catastroService');
 const { fetchNeighborhoodsForMunicipality } = require('./fotocasaService');
+const { getLeaderboardSummary, resetLeaderboard } = require('./leaderboardService');
 const { GameEngine } = require('./gameEngine');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -139,6 +140,14 @@ app.delete('/api/custom-listings/:id', (req, res) => {
   res.json(result);
 });
 
+app.get('/api/leaderboard', (_req, res) => {
+  res.json(getLeaderboardSummary());
+});
+
+app.delete('/api/leaderboard', (_req, res) => {
+  res.json(resetLeaderboard());
+});
+
 app.post('/api/catastro/lookup', async (req, res) => {
   try {
     const { query, refCat, operation, m2Override, extras } = req.body || {};
@@ -200,8 +209,8 @@ io.on('connection', (socket) => {
     if (typeof ack === 'function') ack({ ok: true, state });
   });
 
-  socket.on('room:join', ({ code, name, playerId }, ack) => {
-    const res = engine.joinPlayer(code, { socketId: socket.id, name, playerId });
+  socket.on('room:join', ({ code, name, playerId, avatar }, ack) => {
+    const res = engine.joinPlayer(code, { socketId: socket.id, name, playerId, avatar });
     if (res.error) {
       if (typeof ack === 'function') ack({ error: res.error });
       return;

@@ -76,6 +76,18 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                     call.respondText(gson.toJson(mapOf("cities" to cities)), ContentType.Application.Json)
                 }
 
+                get("/api/neighborhoods") {
+                    val cityId = call.request.queryParameters["cityId"] ?: "madrid"
+                    val muniId = call.request.queryParameters["municipalityId"] ?: "all"
+                    val op = call.request.queryParameters["operation"] ?: "sale"
+                    val list = fotocasa.fetchNeighborhoods(cityId, muniId, op)
+                    call.respondText(gson.toJson(mapOf("neighborhoods" to list)), ContentType.Application.Json)
+                }
+
+                get("/api/leaderboard") {
+                    call.respondText(gson.toJson(mapOf("gamesTotal" to 0, "players" to emptyList<Any>())), ContentType.Application.Json)
+                }
+
                 get("/api/network-info") {
                     val lanIp = getLocalIpAddress()
                     val lanUrl = "http://$lanIp:$port"
@@ -119,7 +131,8 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                                     val code = msg.get("code")?.asString ?: ""
                                     val name = msg.get("name")?.asString ?: ""
                                     val pid = msg.get("playerId")?.takeIf { !it.isJsonNull }?.asString
-                                    val (player, err) = engine.joinPlayer(code, name, pid)
+                                    val avatar = msg.get("avatar")?.takeIf { !it.isJsonNull }?.asString
+                                    val (player, err) = engine.joinPlayer(code, name, pid, avatar)
                                     if (err != null || player == null) {
                                         reply(mapOf("error" to (err ?: "Error al unirse")))
                                     } else {
@@ -136,9 +149,15 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                                         code = code,
                                         cityId = s.get("cityId")?.takeIf { !it.isJsonNull }?.asString,
                                         municipalityId = s.get("municipalityId")?.takeIf { !it.isJsonNull }?.asString,
+                                        neighborhood = s.get("neighborhood")?.takeIf { !it.isJsonNull }?.asString,
                                         operation = s.get("operation")?.takeIf { !it.isJsonNull }?.asString,
                                         rounds = s.get("roundsCount")?.takeIf { !it.isJsonNull }?.asInt,
-                                        timer = s.get("timerSeconds")?.takeIf { !it.isJsonNull }?.asInt
+                                        timer = s.get("timerSeconds")?.takeIf { !it.isJsonNull }?.asInt,
+                                        speedBonus = s.get("speedBonus")?.takeIf { !it.isJsonNull }?.asBoolean,
+                                        gameMode = s.get("gameMode")?.takeIf { !it.isJsonNull }?.asString,
+                                        finalDouble = s.get("finalDouble")?.takeIf { !it.isJsonNull }?.asBoolean,
+                                        excludeSpecialAlerts = s.get("excludeSpecialAlerts")?.takeIf { !it.isJsonNull }?.asBoolean,
+                                        propertyFilter = s.get("propertyFilter")?.takeIf { !it.isJsonNull }?.asString
                                     )
                                 }
                                 "room:kick" -> {
@@ -165,6 +184,20 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                                     msg.get("code")?.asString ?: "",
                                     msg.get("index")?.asInt ?: 0
                                 )
+                                "game:react" -> {
+                                    val code = msg.get("code")?.asString ?: continue
+                                    val pid = msg.get("playerId")?.asString ?: continue
+                                    val text = msg.get("text")?.asString?.trim()?.take(32) ?: continue
+                                    val room = engine.getRoom(code) ?: continue
+                                    val p = room.players.firstOrNull { it.id == pid } ?: continue
+                                    val reactPayload = gson.toJson(mapOf(
+                                        "type" to "room:reaction",
+                                        "data" to mapOf("name" to p.name, "color" to p.color, "text" to text)
+                                    ))
+                                    roomSockets[room.code]?.forEach { s ->
+                                        scope.launch { runCatching { s.send(Frame.Text(reactPayload)) } }
+                                    }
+                                }
                             }
                         }
                     } finally {

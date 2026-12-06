@@ -2,6 +2,14 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-06
+
+### Añadido
+- **Avatares/accesorios personalizables al entrar:** cada jugador elige accesorio (*Clásico*, *Casco obra*, *Gafas sol*, *Chistera*, *Boina*, *Gorra*) que aparece en su mini-personaje del podio.
+- **Filtros de partida en el lobby:** opción *Excluir okupados / nuda propiedad* y filtro de tipo de vivienda (*Todas*, *Solo pisos / áticos*, *Solo casas / chalets*).
+- **Palmarés histórico del grupo (`data/leaderboard.json`):** guarda automáticamente victorias, partidas jugadas, récord de puntuación y mejor `%` de acierto en el botón *Palmarés*.
+- **App de Android TV sincronizada a v1.4.0:** incluye ya hasta 20 jugadores, barrios dinámicos, avatares, filtros, modo *Sin pasarse*, *Final x2*, bonus de velocidad, alertas de ocupación, podio con mini-personajes + confeti y reacciones en directo.
+
 ## [1.3.0] - 2026-12-06
 
 ### Añadido

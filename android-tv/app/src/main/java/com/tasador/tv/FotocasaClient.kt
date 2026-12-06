@@ -42,10 +42,56 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         "furnished" to "Amueblado", "wardrobes" to "Armarios empotrados"
     )
 
+    fun detectSpecialAlerts(text: String): List<AlertBadge> {
+        val s = text.lowercase()
+        val alerts = mutableListOf<AlertBadge>()
+        if (Regex("(nuda\\s+propiedad|usufructo\\s+vitalicio|usufructuari[oa])").containsMatchIn(s)) {
+            alerts.add(AlertBadge("nuda", "Nuda propiedad"))
+        }
+        if (Regex("(okupad[oa]|ocupad[oa]\\s+ilegal|inmueble\\s+ocupad|vivienda\\s+ocupad|sin\\s+posesi[oó]n|no\\s+se\\s+puede\\s+visitar|no\\s+visitable)").containsMatchIn(s)) {
+            alerts.add(AlertBadge("ocupado", "Okupado / Sin posesión"))
+        }
+        if (Regex("(cesi[oó]n\\s+de\\s+remate|subasta\\s+judicial|compra\\s+de\\s+cr[eé]dito)").containsMatchIn(s)) {
+            alerts.add(AlertBadge("subasta", "Cesión de remate / Subasta"))
+        }
+        if (alerts.none { it.type == "ocupado" } &&
+            Regex("(actualmente\\s+alquilad|vivienda\\s+(est[aá]\\s+)?alquilad|con\\s+inquilino|solo\\s+para\\s+inversores)").containsMatchIn(s)
+        ) {
+            alerts.add(AlertBadge("alquilado", "Con inquilino / Alquilado"))
+        }
+        return alerts
+    }
+
+    fun fetchNeighborhoods(cityId: String, municipalityId: String, operation: String): List<Map<String, Any>> {
+        val (_, muni) = findLocation(cityId, municipalityId)
+        if (muni == null) return emptyList()
+        val combinedIds = "724,0,0,0,0,${muni.ineCode},0,0,0"
+        val counts = LinkedHashMap<String, Int>()
+        val display = HashMap<String, String>()
+        for (page in 1..2) {
+            val data = fetchPage(combinedIds, operation, page) ?: break
+            val estates = data.getAsJsonArray("realEstates") ?: break
+            for (el in estates) {
+                val loc = el.asJsonObject.getAsJsonObject("address")?.getAsJsonObject("location") ?: continue
+                val name = (loc.get("level8")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
+                    ?: loc.get("level7")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: "").trim()
+                if (name.isBlank() || name.equals(muni.name, ignoreCase = true)) continue
+                val key = name.lowercase()
+                counts[key] = (counts[key] ?: 0) + 1
+                display[key] = name
+            }
+            if (estates.size() < 25) break
+        }
+        return counts.entries.sortedByDescending { it.value }.take(35).map { (k, c) ->
+            mapOf("name" to (display[k] ?: k), "count" to c)
+        }
+    }
+
     fun findLocation(cityId: String, municipalityId: String): Pair<CityInfo, MunicipalityInfo?> {
         val city = cities.firstOrNull { it.id == cityId } ?: cities.first()
         val muni = if (municipalityId == "all") null
-        else city.municipalities.firstOrNull { it.id == municipalityId } ?: city.municipalities.first()
+        else city.municipalities.firstOrNull { it.id == municipalityId || it.id.startsWith("$municipalityId-") }
+            ?: city.municipalities.first()
         return city to muni
     }
 
@@ -143,11 +189,13 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         val detailEs = raw.getAsJsonObject("detail")?.get("es")?.takeIf { !it.isJsonNull }?.asString
         val fullUrl = if (!detailEs.isNullOrBlank()) "https://www.fotocasa.es$detailEs" else null
         val desc = (raw.get("description")?.takeIf { !it.isJsonNull }?.asString ?: "")
-            .replace(Regex("\\s+"), " ").trim().take(360)
+            .replace("\r\n", "\n").trim().take(4000)
+        val fullTitle = "$propType en $neighborhood"
+        val alerts = detectSpecialAlerts("$fullTitle $desc")
 
         return PropertyListing(
             id = "fc-${raw.get("id")?.asString ?: Random.nextInt(100000)}",
-            title = "$propType en $neighborhood",
+            title = fullTitle,
             propertyType = propType,
             cityName = cityName,
             municipalityName = muniName,
@@ -162,6 +210,7 @@ class FotocasaClient(private val cities: List<CityInfo>) {
             baths = baths,
             floor = floorLabels[floorCode] ?: "Exterior",
             features = tags.take(6),
+            alerts = alerts,
             description = desc.ifBlank { "$propType real publicado en Fotocasa en $muniName." },
             photos = photos,
             source = "fotocasa-live",
@@ -170,7 +219,15 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         )
     }
 
-    fun fetchDeck(cityId: String, municipalityId: String, operation: String, count: Int): List<PropertyListing> {
+    fun fetchDeck(
+        cityId: String,
+        municipalityId: String,
+        neighborhood: String = "all",
+        operation: String,
+        count: Int,
+        excludeSpecialAlerts: Boolean = false,
+        propertyFilter: String = "all"
+    ): List<PropertyListing> {
         val (city, muni) = findLocation(cityId, municipalityId)
         val combinedIds = if (muni != null) {
             "724,0,0,0,0,${muni.ineCode},0,0,0"
@@ -193,13 +250,32 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         }
 
         val seen = HashSet<String>()
-        val mapped = rawList.mapNotNull { raw ->
+        var mapped = rawList.mapNotNull { raw ->
             val id = raw.get("id")?.asString ?: return@mapNotNull null
             if (!seen.add(id)) return@mapNotNull null
             mapEstate(raw, city, muni, operation)
-        }.shuffled().take(count)
+        }.shuffled()
 
-        if (mapped.isNotEmpty()) return mapped
+        if (excludeSpecialAlerts) {
+            val clean = mapped.filter { it.alerts.isEmpty() }
+            if (clean.isNotEmpty()) mapped = clean
+        }
+        if (propertyFilter == "flats") {
+            val flats = mapped.filter { !Regex("casa|chalet|adosad|paread|finca|villa", RegexOption.IGNORE_CASE).containsMatchIn("${it.propertyType} ${it.title}") }
+            if (flats.isNotEmpty()) mapped = flats
+        } else if (propertyFilter == "houses") {
+            val houses = mapped.filter { Regex("casa|chalet|adosad|paread|finca|villa", RegexOption.IGNORE_CASE).containsMatchIn("${it.propertyType} ${it.title}") }
+            if (houses.isNotEmpty()) mapped = houses
+        }
+        if (neighborhood != "all" && neighborhood.isNotBlank()) {
+            val norm = neighborhood.trim().lowercase()
+            val exact = mapped.filter { it.neighborhood.lowercase().contains(norm) || it.ubication.lowercase().contains(norm) }
+            val rest = mapped.filterNot { exact.contains(it) }
+            mapped = exact + rest
+        }
+
+        val result = mapped.take(count)
+        if (result.isNotEmpty()) return result
 
         // Respaldo offline si no hay internet en la TV
         val targetMuni = muni ?: city.municipalities.first()

@@ -8,6 +8,7 @@ const {
   fetchGlobalizaListings,
   fetchThinkSpainListings
 } = require('./extraPortalsService');
+const { recordCompletedGame } = require('./leaderboardService');
 const { findLocation } = require('./spainLocations');
 
 const MAX_PLAYERS = 20;
@@ -49,7 +50,11 @@ class GameEngine {
         timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60,
         speedBonus: initialSettings.speedBonus !== undefined ? Boolean(initialSettings.speedBonus) : true,
         gameMode: initialSettings.gameMode === 'no_overbid' ? 'no_overbid' : 'classic',
-        finalDouble: initialSettings.finalDouble !== undefined ? Boolean(initialSettings.finalDouble) : true
+        finalDouble: initialSettings.finalDouble !== undefined ? Boolean(initialSettings.finalDouble) : true,
+        excludeSpecialAlerts: Boolean(initialSettings.excludeSpecialAlerts),
+        propertyFilter: ['all', 'flats', 'houses'].includes(initialSettings.propertyFilter)
+          ? initialSettings.propertyFilter
+          : 'all'
       },
       players: [],
       deck: [],
@@ -113,17 +118,24 @@ class GameEngine {
     if (partial.finalDouble !== undefined) {
       room.settings.finalDouble = Boolean(partial.finalDouble);
     }
+    if (partial.excludeSpecialAlerts !== undefined) {
+      room.settings.excludeSpecialAlerts = Boolean(partial.excludeSpecialAlerts);
+    }
+    if (['all', 'flats', 'houses'].includes(partial.propertyFilter)) {
+      room.settings.propertyFilter = partial.propertyFilter;
+    }
 
     this.broadcastRoom(room);
     return room;
   }
 
-  joinPlayer(code, { socketId, name, playerId }) {
+  joinPlayer(code, { socketId, name, playerId, avatar }) {
     const room = this.getRoom(code);
     if (!room) return { error: 'Sala no encontrada. Comprueba el código de 4 letras.' };
 
     const cleanName = String(name || '').trim().slice(0, 18);
     if (!cleanName) return { error: 'Escribe tu nombre para unirte.' };
+    const cleanAvatar = ['none', 'casco', 'gafas', 'chistera', 'boina', 'gorra'].includes(avatar) ? avatar : 'none';
 
     // Intentar reconexión por playerId
     if (playerId) {
@@ -132,6 +144,7 @@ class GameEngine {
         existing.socketId = socketId;
         existing.connected = true;
         if (cleanName) existing.name = cleanName;
+        if (avatar) existing.avatar = cleanAvatar;
         this.broadcastRoom(room);
         return { room, player: existing };
       }
@@ -149,6 +162,7 @@ class GameEngine {
       id: `p-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
       socketId,
       name: finalName,
+      avatar: cleanAvatar,
       color: PLAYER_COLORS[room.players.length % PLAYER_COLORS.length],
       score: 0,
       connected: true,
@@ -260,6 +274,19 @@ class GameEngine {
       customListings = [...customListings, ...interleaved];
     }
 
+    // Aplicar filtros de partida (excluir okupados/nuda propiedad y tipo de vivienda)
+    if (room.settings.excludeSpecialAlerts) {
+      const clean = customListings.filter((it) => !Array.isArray(it.alerts) || it.alerts.length === 0);
+      if (clean.length > 0) customListings = clean;
+    }
+    if (room.settings.propertyFilter === 'flats') {
+      const flats = customListings.filter((it) => !/casa|chalet|adosad|paread|finca|villa/i.test(`${it.propertyType} ${it.title}`));
+      if (flats.length > 0) customListings = flats;
+    } else if (room.settings.propertyFilter === 'houses') {
+      const houses = customListings.filter((it) => /casa|chalet|adosad|paread|finca|villa/i.test(`${it.propertyType} ${it.title}`));
+      if (houses.length > 0) customListings = houses;
+    }
+
     // 2. Si además hay credenciales de la API oficial de Idealista, añadirlos también
     if (hasOfficialApiKeys()) {
       try {
@@ -323,6 +350,7 @@ class GameEngine {
       room.phase = 'finished';
       room.roundEndsAt = null;
       room.finalStats = this.computeFinalStats(room);
+      recordCompletedGame(room.players);
       this.broadcastRoom(room);
       return;
     }
@@ -678,6 +706,7 @@ class GameEngine {
         .map((p) => ({
           id: p.id,
           name: p.name,
+          avatar: p.avatar || 'none',
           color: p.color,
           score: p.score,
           connected: p.connected,

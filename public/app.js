@@ -27,7 +27,8 @@
     audioCtx: null,
     lastTickSec: null,
     lastGuessedCount: 0,
-    lastPhase: null
+    lastPhase: null,
+    selectedAvatar: 'none'
   };
 
   function playTone(freq, duration = 0.12, type = 'sine', gainVal = 0.08, delay = 0) {
@@ -283,7 +284,7 @@
       return;
     }
     const savedPlayerId = localStorage.getItem(`pj_player_${code}`) || null;
-    socket.emit('room:join', { code, name, playerId: savedPlayerId }, (res) => {
+    socket.emit('room:join', { code, name, playerId: savedPlayerId, avatar: state.selectedAvatar }, (res) => {
       if (!res || res.error) {
         showToast(res?.error || 'No se pudo unir a la sala.');
         return;
@@ -293,6 +294,7 @@
       state.room = res.state;
       localStorage.setItem(`pj_player_${state.roomCode}`, state.playerId);
       localStorage.setItem('pj_last_name', name);
+      localStorage.setItem('pj_last_avatar', state.selectedAvatar);
       switchView('mobile');
       renderRoom();
     });
@@ -361,8 +363,63 @@
 
   $('tvSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
   $('mobSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
+  $('tvSelectPropFilter').addEventListener('change', (e) => emitSettings({ propertyFilter: e.target.value }));
+  $('mobSelectPropFilter').addEventListener('change', (e) => emitSettings({ propertyFilter: e.target.value }));
   $('tvFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
   $('mobFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
+  $('tvExcludeAlerts').addEventListener('change', (e) => emitSettings({ excludeSpecialAlerts: e.target.checked }));
+  $('mobExcludeAlerts').addEventListener('change', (e) => emitSettings({ excludeSpecialAlerts: e.target.checked }));
+
+  $('avatarPicker').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-avatar]');
+    if (!btn) return;
+    state.selectedAvatar = btn.dataset.avatar;
+    [...$('avatarPicker').querySelectorAll('[data-avatar]')].forEach((b) =>
+      b.classList.toggle('active', b.dataset.avatar === state.selectedAvatar)
+    );
+  });
+
+  $('btnOpenLeaderboard').addEventListener('click', async () => {
+    $('modalLeaderboard').showModal();
+    await loadLeaderboardModal();
+  });
+
+  async function loadLeaderboardModal() {
+    try {
+      const data = await fetch('/api/leaderboard').then((r) => r.json());
+      $('leaderboardSubtitle').textContent = `Total de partidas jugadas: ${data.gamesTotal || 0}`;
+      const list = data.players || [];
+      if (!list.length) {
+        $('leaderboardList').innerHTML =
+          '<p class="helper-note">Todavía no hay partidas terminadas. Completa una partida para estrenar el palmarés.</p>';
+        return;
+      }
+      $('leaderboardList').innerHTML = list
+        .map(
+          (p, idx) => `
+          <div class="saved-item">
+            <div class="slot-identity">
+              <strong>#${idx + 1}</strong>
+              <span class="player-dot" style="background:${p.color}"></span>
+              <div>
+                <strong>${escapeHtml(p.name)}</strong>
+                <div class="helper-note">${p.wins} victorias · ${p.gamesPlayed} partidas · Media ${p.avgScore} pts${p.bestErrorPct !== null ? ` · Récord ${p.bestErrorPct}% error` : ''}</div>
+              </div>
+            </div>
+            <strong>Máx ${p.bestScore} pts</strong>
+          </div>`
+        )
+        .join('');
+    } catch {
+      $('leaderboardSubtitle').textContent = 'Historial no disponible en este modo.';
+    }
+  }
+
+  $('btnResetLeaderboard').addEventListener('click', async () => {
+    await fetch('/api/leaderboard', { method: 'DELETE' });
+    loadLeaderboardModal();
+    showToast('Palmarés reiniciado.');
+  });
 
   $('mobReactionsBar').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-react]');
@@ -418,14 +475,22 @@
       .join('');
   }
 
-  function buildMiniCharacterSvg(color, rank) {
+  function buildMiniCharacterSvg(color, rank, avatar = 'none') {
     const safeColor = color || '#B62682';
-    const crown =
-      rank === 1
-        ? `<path d="M26 22 L32 10 L40 18 L48 10 L54 22 Z" fill="#F59E0B" stroke="#1B1E23" stroke-width="2.2" stroke-linejoin="round"/>`
-        : '';
+    let hat = '';
+    if (rank === 1) {
+      hat = `<path d="M26 22 L32 10 L40 18 L48 10 L54 22 Z" fill="#F59E0B" stroke="#1B1E23" stroke-width="2.2" stroke-linejoin="round"/>`;
+    } else if (avatar === 'casco') {
+      hat = `<path d="M22 28 C22 14 58 14 58 28 Z" fill="#FACC15" stroke="#1B1E23" stroke-width="2.2"/><rect x="18" y="25" width="44" height="5" rx="2.5" fill="#EAB308" stroke="#1B1E23" stroke-width="2"/>`;
+    } else if (avatar === 'chistera') {
+      hat = `<rect x="28" y="6" width="24" height="17" rx="3" fill="#1B1E23"/><rect x="20" y="21" width="40" height="5" rx="2.5" fill="#1B1E23"/><rect x="28" y="17" width="24" height="3.5" fill="#B62682"/>`;
+    } else if (avatar === 'boina') {
+      hat = `<ellipse cx="40" cy="21" rx="19" ry="7" fill="#1B1E23"/><line x1="40" y1="14" x2="43" y2="10" stroke="#1B1E23" stroke-width="2.5" stroke-linecap="round"/>`;
+    } else if (avatar === 'gorra') {
+      hat = `<path d="M23 26 C23 15 57 15 57 26 Z" fill="${safeColor}" stroke="#1B1E23" stroke-width="2.2"/><path d="M40 25 H64" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`;
+    }
     const eyes =
-      rank === 1
+      rank === 1 || avatar === 'gafas'
         ? `<rect x="27" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><rect x="42" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><line x1="38" y1="37" x2="42" y2="37" stroke="#1B1E23" stroke-width="2"/>`
         : rank === 3
           ? `<circle cx="33" cy="37" r="2.8" fill="#1B1E23"/><path d="M44 37 Q47 34 50 37" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>`
@@ -446,7 +511,7 @@
         ${arms}
         <rect x="22" y="48" width="36" height="26" rx="12" fill="${safeColor}" stroke="#1B1E23" stroke-width="2.5"/>
         <circle cx="40" cy="36" r="18" fill="#FFF7ED" stroke="#1B1E23" stroke-width="2.5"/>
-        ${crown}
+        ${hat}
         ${eyes}
         <path d="M34 44 Q40 49 46 44" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>
         ${medal}
@@ -854,7 +919,9 @@
       $('tvSelectTimer').value = String(room.settings.timerSeconds);
       $('tvSpeedBonus').checked = Boolean(room.settings.speedBonus);
       $('tvSelectGameMode').value = room.settings.gameMode || 'classic';
+      $('tvSelectPropFilter').value = room.settings.propertyFilter || 'all';
       $('tvFinalDouble').checked = Boolean(room.settings.finalDouble);
+      $('tvExcludeAlerts').checked = Boolean(room.settings.excludeSpecialAlerts);
 
       [...$('tvOpGroup').querySelectorAll('[data-op]')].forEach((b) => {
         b.classList.toggle('active', b.dataset.op === room.settings.operation);
@@ -1089,7 +1156,7 @@
                 : thirdTitles[seed % thirdTitles.length];
           return `
             <div class="podium-place ${posClass}">
-              <div class="mini-char-wrap">${buildMiniCharacterSvg(p.color, realPos)}</div>
+              <div class="mini-char-wrap">${buildMiniCharacterSvg(p.color, realPos, p.avatar)}</div>
               <span class="podium-rank-pill">#${realPos}</span>
               <strong>${escapeHtml(p.name)}</strong>
               <span class="podium-joke">${escapeHtml(roleJoke)}</span>
@@ -1225,7 +1292,9 @@
         $('mobSelectRounds').value = String(room.settings.roundsCount);
         $('mobSpeedBonus').checked = Boolean(room.settings.speedBonus);
         $('mobSelectGameMode').value = room.settings.gameMode || 'classic';
+        $('mobSelectPropFilter').value = room.settings.propertyFilter || 'all';
         $('mobFinalDouble').checked = Boolean(room.settings.finalDouble);
+        $('mobExcludeAlerts').checked = Boolean(room.settings.excludeSpecialAlerts);
         const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
         if (state.lastLoadedBarrioKey !== bKey) {
           state.lastLoadedBarrioKey = bKey;
@@ -1316,7 +1385,7 @@
       const myRank = room.players.findIndex((p) => p.id === me.id) + 1;
       const myAwards = (room.finalStats?.awards || []).filter((a) => a.player === me.name);
       $('mobFinalSummary').innerHTML = `
-        <div style="width:76px;height:76px;margin:0 auto 8px">${buildMiniCharacterSvg(me.color, myRank)}</div>
+        <div style="width:76px;height:76px;margin:0 auto 8px">${buildMiniCharacterSvg(me.color, myRank, me.avatar)}</div>
         <p>Has terminado en la posición <strong>#${myRank}</strong> con <strong>${me.score} puntos</strong>.</p>
         ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong> · Tiempo medio: <strong>${me.avgResponseSec ?? '—'}s</strong></p>` : ''}
         ${myAwards.length ? `<p>Premios: <strong>${myAwards.map((a) => escapeHtml(a.title)).join(', ')}</strong></p>` : ''}
@@ -1691,6 +1760,13 @@
     const match = window.location.pathname.match(/^\/join\/([A-Za-z0-9]{4})$/);
     const savedName = localStorage.getItem('pj_last_name');
     if (savedName) $('inputJoinName').value = savedName;
+    const savedAvatar = localStorage.getItem('pj_last_avatar');
+    if (savedAvatar) {
+      state.selectedAvatar = savedAvatar;
+      [...$('avatarPicker').querySelectorAll('[data-avatar]')].forEach((b) =>
+        b.classList.toggle('active', b.dataset.avatar === savedAvatar)
+      );
+    }
     if (match) {
       $('inputJoinCode').value = match[1].toUpperCase();
       $('inputJoinName').focus();

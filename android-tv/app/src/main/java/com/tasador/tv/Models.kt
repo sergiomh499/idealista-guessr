@@ -15,12 +15,23 @@ data class CityInfo(
     val municipalities: List<MunicipalityInfo>
 )
 
+data class AlertBadge(
+    val type: String,
+    val label: String
+)
+
 data class RoomSettings(
     var cityId: String = "madrid",
-    var municipalityId: String = "madrid-capital",
+    var municipalityId: String = "madrid-capital-28079",
+    var neighborhood: String = "all",
     var operation: String = "sale",
     var roundsCount: Int = 5,
-    var timerSeconds: Int = 60
+    var timerSeconds: Int = 60,
+    var speedBonus: Boolean = true,
+    var gameMode: String = "classic",
+    var finalDouble: Boolean = true,
+    var excludeSpecialAlerts: Boolean = false,
+    var propertyFilter: String = "all"
 )
 
 data class PropertyListing(
@@ -40,6 +51,7 @@ data class PropertyListing(
     val baths: Int,
     val floor: String,
     val features: List<String>,
+    val alerts: List<AlertBadge> = emptyList(),
     val description: String,
     val photos: List<String>,
     val source: String,
@@ -49,13 +61,21 @@ data class PropertyListing(
 
 data class PlayerStats(
     var totalErrorPct: Double = 0.0,
+    var totalSignedPct: Double = 0.0,
+    var totalResponseMs: Long = 0L,
     var guessesCount: Int = 0,
-    var bestErrorPct: Double = Double.POSITIVE_INFINITY
+    var bestErrorPct: Double = Double.POSITIVE_INFINITY,
+    var bestRoundTitle: String = "",
+    var worstErrorPct: Double = -1.0,
+    var worstRoundTitle: String = "",
+    var speedBonusTotal: Int = 0,
+    var roundsWon: Int = 0
 )
 
 data class Player(
     val id: String,
     var name: String,
+    var avatar: String = "none",
     val color: String,
     var score: Int = 0,
     var connected: Boolean = true,
@@ -70,8 +90,10 @@ data class GuessEntry(
     val guess: Int?,
     val diff: Int?,
     val errorPct: Double?,
+    val responseSec: Double?,
     val basePoints: Int,
     var bonusPoints: Int,
+    val speedPoints: Int,
     var roundPoints: Int,
     val badge: String
 )
@@ -79,5 +101,6 @@ data class GuessEntry(
 data class RoundResults(
     val realPrice: Int,
     val pricePerM2: Int,
+    val isFinalDouble: Boolean = false,
     val entries: List<GuessEntry>
 )

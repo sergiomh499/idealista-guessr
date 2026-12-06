@@ -2,10 +2,7 @@ package com.tasador.tv
 
 import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.max
-import kotlin.math.roundToInt
+import kotlin.math.*
 import kotlin.random.Random
 
 class GameEngine(
@@ -25,16 +22,20 @@ class GameEngine(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    data class GuessRecord(val amount: Int, val elapsedMs: Long)
+
     inner class Room(val code: String) {
         var phase: String = "lobby"
         val settings = RoomSettings()
         val players = mutableListOf<Player>()
         var deck = listOf<PropertyListing>()
         var currentRoundIndex: Int = -1
-        val guesses = ConcurrentHashMap<String, Int>()
+        val guesses = ConcurrentHashMap<String, GuessRecord>()
+        var roundStartedAt: Long = System.currentTimeMillis()
         var roundEndsAt: Long? = null
         var timerJob: Job? = null
         var lastRoundResults: RoundResults? = null
+        var finalStats: Map<String, Any?>? = null
         var activePhotoIndex: Int = 0
     }
 
@@ -58,33 +59,56 @@ class GameEngine(
     fun getRoom(code: String?): Room? = code?.trim()?.uppercase()?.let { rooms[it] }
 
     @Synchronized
-    fun updateSettings(code: String, cityId: String?, municipalityId: String?, operation: String?, rounds: Int?, timer: Int?) {
+    fun updateSettings(
+        code: String,
+        cityId: String?,
+        municipalityId: String?,
+        neighborhood: String?,
+        operation: String?,
+        rounds: Int?,
+        timer: Int?,
+        speedBonus: Boolean?,
+        gameMode: String?,
+        finalDouble: Boolean?,
+        excludeSpecialAlerts: Boolean?,
+        propertyFilter: String?
+    ) {
         val room = getRoom(code) ?: return
         if (!cityId.isNullOrBlank()) {
             room.settings.cityId = cityId
             val (city, _) = fotocasa.findLocation(cityId, municipalityId ?: "all")
             val valid = municipalityId == "all" || city.municipalities.any { it.id == municipalityId }
             room.settings.municipalityId = if (valid && municipalityId != null) municipalityId else city.municipalities.first().id
+            room.settings.neighborhood = "all"
         } else if (!municipalityId.isNullOrBlank()) {
             room.settings.municipalityId = municipalityId
+            room.settings.neighborhood = "all"
         }
+        if (neighborhood != null) room.settings.neighborhood = neighborhood.trim().ifBlank { "all" }
         if (operation == "sale" || operation == "rent") room.settings.operation = operation
         if (rounds != null && rounds in 1..15) room.settings.roundsCount = rounds
         if (timer != null && timer in listOf(0, 20, 30, 45, 60)) room.settings.timerSeconds = timer
+        if (speedBonus != null) room.settings.speedBonus = speedBonus
+        if (gameMode == "classic" || gameMode == "no_overbid") room.settings.gameMode = gameMode
+        if (finalDouble != null) room.settings.finalDouble = finalDouble
+        if (excludeSpecialAlerts != null) room.settings.excludeSpecialAlerts = excludeSpecialAlerts
+        if (propertyFilter in listOf("all", "flats", "houses")) room.settings.propertyFilter = propertyFilter!!
         broadcast(room)
     }
 
     @Synchronized
-    fun joinPlayer(code: String, name: String, playerId: String?): Pair<Player?, String?> {
+    fun joinPlayer(code: String, name: String, playerId: String?, avatar: String?): Pair<Player?, String?> {
         val room = getRoom(code) ?: return null to "Sala no encontrada. Comprueba el código de 4 letras."
         val cleanName = name.trim().take(18)
         if (cleanName.isBlank()) return null to "Escribe tu nombre para unirte."
+        val cleanAvatar = if (avatar in listOf("none", "casco", "gafas", "chistera", "boina", "gorra")) avatar!! else "none"
 
         if (!playerId.isNullOrBlank()) {
             val existing = room.players.firstOrNull { it.id == playerId }
             if (existing != null) {
                 existing.connected = true
                 existing.name = cleanName
+                existing.avatar = cleanAvatar
                 broadcast(room)
                 return existing to null
             }
@@ -99,6 +123,7 @@ class GameEngine(
         val player = Player(
             id = "p-${System.currentTimeMillis()}-${Random.nextInt(1000, 9999)}",
             name = finalName,
+            avatar = cleanAvatar,
             color = COLORS[room.players.size % COLORS.size],
             isController = room.players.isEmpty()
         )
@@ -126,20 +151,31 @@ class GameEngine(
             room.players.forEach {
                 it.score = 0
                 it.stats.totalErrorPct = 0.0
+                it.stats.totalSignedPct = 0.0
+                it.stats.totalResponseMs = 0L
                 it.stats.guessesCount = 0
                 it.stats.bestErrorPct = Double.POSITIVE_INFINITY
+                it.stats.bestRoundTitle = ""
+                it.stats.worstErrorPct = -1.0
+                it.stats.worstRoundTitle = ""
+                it.stats.speedBonusTotal = 0
+                it.stats.roundsWon = 0
             }
         }
         val deck = fotocasa.fetchDeck(
-            room.settings.cityId,
-            room.settings.municipalityId,
-            room.settings.operation,
-            room.settings.roundsCount
+            cityId = room.settings.cityId,
+            municipalityId = room.settings.municipalityId,
+            neighborhood = room.settings.neighborhood,
+            operation = room.settings.operation,
+            count = room.settings.roundsCount,
+            excludeSpecialAlerts = room.settings.excludeSpecialAlerts,
+            propertyFilter = room.settings.propertyFilter
         )
         synchronized(this) {
             room.deck = deck
             room.currentRoundIndex = -1
             room.lastRoundResults = null
+            room.finalStats = null
             nextRoundLocked(room)
         }
         return null
@@ -157,16 +193,19 @@ class GameEngine(
         if (room.currentRoundIndex >= room.deck.size) {
             room.phase = "finished"
             room.roundEndsAt = null
+            room.finalStats = computeFinalStats(room)
             broadcast(room)
             return
         }
         room.phase = "guessing"
         room.guesses.clear()
         room.lastRoundResults = null
+        room.finalStats = null
         room.activePhotoIndex = 0
+        room.roundStartedAt = System.currentTimeMillis()
         if (room.settings.timerSeconds > 0) {
             val ms = room.settings.timerSeconds * 1000L
-            room.roundEndsAt = System.currentTimeMillis() + ms
+            room.roundEndsAt = room.roundStartedAt + ms
             room.timerJob = scope.launch {
                 delay(ms)
                 revealRound(room.code)
@@ -191,10 +230,10 @@ class GameEngine(
         val room = getRoom(code) ?: return "Sala no encontrada."
         if (room.phase != "guessing") return "No se aceptan apuestas ahora."
         if (amount <= 0) return "Introduce un precio mayor que 0 €."
-        room.guesses[playerId] = amount
+        val elapsed = max(200L, System.currentTimeMillis() - room.roundStartedAt)
+        room.guesses[playerId] = GuessRecord(amount, elapsed)
 
-        val allDone = room.players.all { room.guesses.containsKey(it.id) }
-        if (allDone) {
+        if (room.players.all { room.guesses.containsKey(it.id) }) {
             revealRoundLocked(room)
         } else {
             broadcast(room)
@@ -216,34 +255,82 @@ class GameEngine(
 
         val listing = room.deck.getOrNull(room.currentRoundIndex) ?: return
         val realPrice = listing.price ?: 200000
+        val isFinalDouble = room.settings.finalDouble && room.deck.size >= 2 && room.currentRoundIndex == room.deck.size - 1
+        val mult = if (isFinalDouble) 2 else 1
 
         val entries = room.players.map { p ->
             val g = room.guesses[p.id]
             if (g == null) {
-                GuessEntry(p.id, p.name, p.color, null, null, null, 0, 0, 0, "Sin apuesta")
+                GuessEntry(p.id, p.name, p.color, null, null, null, null, 0, 0, 0, 0, "Sin apuesta")
             } else {
-                val diff = g - realPrice
+                val diff = g.amount - realPrice
                 val errPct = (abs(diff).toDouble() / realPrice.toDouble()) * 100.0
-                val basePts = if (errPct <= 1.0) 1000 else (1000.0 * exp(-3.0 * (abs(diff).toDouble() / realPrice.toDouble()))).roundToInt()
-                val badge = when {
-                    errPct <= 1.0 -> "¡Clavado!"
-                    errPct <= 5.0 -> "Casi exacto"
-                    errPct <= 12.0 -> "Muy cerca"
-                    errPct <= 25.0 -> "Buen ojo"
-                    diff > 0 -> "Te pasaste"
-                    else -> "Te quedaste corto"
+                val signedPct = (diff.toDouble() / realPrice.toDouble()) * 100.0
+                val respSec = ((g.elapsedMs / 100.0).roundToInt()) / 10.0
+                val overbidZero = room.settings.gameMode == "no_overbid" && diff > 0
+
+                var basePts = when {
+                    overbidZero -> 0
+                    errPct <= 1.0 -> 1000
+                    else -> (1000.0 * exp(-3.0 * (abs(diff).toDouble() / realPrice.toDouble()))).roundToInt()
                 }
+                val badge = when {
+                    overbidZero -> "¡Te pasaste! (Sin pasarse = 0)"
+                    errPct <= 1.0 -> "¡CLAVADO! ¿Eres el dueño?"
+                    errPct <= 5.0 -> "Ojo de tasador"
+                    errPct <= 12.0 -> "Casi firmas las arras"
+                    errPct <= 25.0 -> "Ni tan mal"
+                    diff > 0 && errPct > 60.0 -> "¡Te flipaste, fondo buitre!"
+                    diff > 0 -> "Precio de inmobiliaria cara"
+                    errPct > 45.0 -> "Eso era en 2012, amigo"
+                    else -> "Regateo agresivo"
+                }
+
+                var speedPts = 0
+                if (!overbidZero && room.settings.speedBonus && errPct <= 30.0) {
+                    speedPts = if (room.settings.timerSeconds > 0) {
+                        val ratio = max(0.0, 1.0 - g.elapsedMs.toDouble() / (room.settings.timerSeconds * 1000.0))
+                        (100.0 * ratio.pow(1.2)).roundToInt()
+                    } else {
+                        when {
+                            respSec <= 10.0 -> 80
+                            respSec <= 20.0 -> 50
+                            respSec <= 35.0 -> 25
+                            else -> 0
+                        }
+                    }
+                }
+                basePts *= mult
+                speedPts *= mult
+
                 p.stats.totalErrorPct += errPct
+                p.stats.totalSignedPct += signedPct
+                p.stats.totalResponseMs += g.elapsedMs
                 p.stats.guessesCount += 1
-                if (errPct < p.stats.bestErrorPct) p.stats.bestErrorPct = errPct
-                GuessEntry(p.id, p.name, p.color, g, diff, (errPct * 10.0).roundToInt() / 10.0, basePts, 0, basePts, badge)
+                p.stats.speedBonusTotal += speedPts
+                if (errPct < p.stats.bestErrorPct) {
+                    p.stats.bestErrorPct = errPct
+                    p.stats.bestRoundTitle = listing.title
+                }
+                if (errPct > p.stats.worstErrorPct) {
+                    p.stats.worstErrorPct = errPct
+                    p.stats.worstRoundTitle = listing.title
+                }
+
+                GuessEntry(
+                    p.id, p.name, p.color, g.amount, diff,
+                    (errPct * 10.0).roundToInt() / 10.0, respSec,
+                    basePts, 0, speedPts, basePts + speedPts, badge
+                )
             }
         }
 
-        val valid = entries.filter { it.guess != null }.sortedBy { it.errorPct }
+        val valid = entries
+            .filter { it.guess != null && !(room.settings.gameMode == "no_overbid" && (it.diff ?: 0) > 0) }
+            .sortedBy { it.errorPct }
         if (valid.size >= 2) {
-            valid[0].bonusPoints = 50
-            valid[0].roundPoints += 50
+            valid[0].bonusPoints = if (isFinalDouble) 100 else 50
+            valid[0].roundPoints += valid[0].bonusPoints
         }
 
         for (e in entries) {
@@ -253,9 +340,69 @@ class GameEngine(
         room.lastRoundResults = RoundResults(
             realPrice = realPrice,
             pricePerM2 = (realPrice.toDouble() / max(1, listing.m2)).roundToInt(),
+            isFinalDouble = isFinalDouble,
             entries = entries.sortedByDescending { it.roundPoints }
         )
         broadcast(room)
+    }
+
+    private fun computeFinalStats(room: Room): Map<String, Any?> {
+        val active = room.players.filter { it.stats.guessesCount > 0 }
+        val ranked = room.players.sortedByDescending { it.score }
+        val awards = mutableListOf<Map<String, Any>>()
+
+        if (active.isNotEmpty()) {
+            val sniper = active.minBy { it.stats.bestErrorPct }
+            awards.add(mapOf(
+                "id" to "sniper", "title" to "Tasador del Banco de España",
+                "player" to sniper.name, "color" to sniper.color,
+                "detail" to "${((sniper.stats.bestErrorPct * 10).roundToInt() / 10.0)}% de error en \"${sniper.stats.bestRoundTitle}\""
+            ))
+            val fastest = active.minBy { it.stats.totalResponseMs.toDouble() / it.stats.guessesCount }
+            val avgSec = ((fastest.stats.totalResponseMs.toDouble() / fastest.stats.guessesCount / 100.0).roundToInt()) / 10.0
+            awards.add(mapOf(
+                "id" to "fastest", "title" to "Dedo de Arras",
+                "player" to fastest.name, "color" to fastest.color,
+                "detail" to "Señaliza en ${avgSec}s sin mirar humedades"
+            ))
+            val high = active.maxBy { it.stats.totalSignedPct / it.stats.guessesCount }
+            val highAvg = high.stats.totalSignedPct / high.stats.guessesCount
+            if (highAvg > 2.0) {
+                awards.add(mapOf(
+                    "id" to "optimist", "title" to "Inflador de Burbujas",
+                    "player" to high.name, "color" to high.color,
+                    "detail" to "+${((highAvg * 10).roundToInt() / 10.0)}% de media: le pondría \"con encanto\" a un zulo"
+                ))
+            }
+            val low = active.minBy { it.stats.totalSignedPct / it.stats.guessesCount }
+            val lowAvg = low.stats.totalSignedPct / low.stats.guessesCount
+            if (lowAvg < -2.0) {
+                awards.add(mapOf(
+                    "id" to "bargain", "title" to "El de \"te doy 50k en mano\"",
+                    "player" to low.name, "color" to low.color,
+                    "detail" to "${((lowAvg * 10).roundToInt() / 10.0)}% por debajo: sigue creyendo que es 2013"
+                ))
+            }
+            if (ranked.size >= 3) {
+                val last = ranked.last()
+                awards.add(mapOf(
+                    "id" to "last", "title" to "Hipoteca a 99 años",
+                    "player" to last.name, "color" to last.color,
+                    "detail" to "Al menos no tendrá que pagar plusvalía hoy"
+                ))
+            }
+        }
+
+        val prices = room.deck.mapNotNull { it.price }.filter { it > 0 }
+        val avgPrice = if (prices.isNotEmpty()) prices.average().roundToInt() else 0
+        val sortedDeck = room.deck.filter { (it.price ?: 0) > 0 }.sortedBy { it.price }
+        return mapOf(
+            "awards" to awards,
+            "avgPrice" to avgPrice,
+            "cheapest" to sortedDeck.firstOrNull()?.let { mapOf("title" to it.title, "price" to it.price) },
+            "mostExpensive" to sortedDeck.lastOrNull()?.let { mapOf("title" to it.title, "price" to it.price) },
+            "roundsPlayed" to room.deck.size
+        )
     }
 
     @Synchronized
@@ -266,26 +413,27 @@ class GameEngine(
         room.currentRoundIndex = -1
         room.guesses.clear()
         room.lastRoundResults = null
+        room.finalStats = null
         room.roundEndsAt = null
         broadcast(room)
     }
 
     fun serialize(room: Room): Map<String, Any?> {
         val rawListing = room.deck.getOrNull(room.currentRoundIndex)
-        val listing = rawListing?.let {
-            if (room.phase == "guessing") it.copy(price = null) else it
-        }
+        val listing = rawListing?.let { if (room.phase == "guessing") it.copy(price = null) else it }
         val (city, muni) = fotocasa.findLocation(room.settings.cityId, room.settings.municipalityId)
         val playersList = room.players.sortedByDescending { it.score }.map { p ->
             mapOf(
                 "id" to p.id,
                 "name" to p.name,
+                "avatar" to p.avatar,
                 "color" to p.color,
                 "score" to p.score,
                 "connected" to p.connected,
                 "isController" to p.isController,
                 "hasGuessed" to room.guesses.containsKey(p.id),
                 "avgErrorPct" to if (p.stats.guessesCount > 0) ((p.stats.totalErrorPct / p.stats.guessesCount) * 10.0).roundToInt() / 10.0 else null,
+                "avgResponseSec" to if (p.stats.guessesCount > 0) ((p.stats.totalResponseMs.toDouble() / p.stats.guessesCount / 100.0).roundToInt()) / 10.0 else null,
                 "bestErrorPct" to if (p.stats.bestErrorPct.isFinite()) (p.stats.bestErrorPct * 10.0).roundToInt() / 10.0 else null
             )
         }
@@ -296,11 +444,17 @@ class GameEngine(
             "settings" to mapOf(
                 "cityId" to room.settings.cityId,
                 "municipalityId" to room.settings.municipalityId,
+                "neighborhood" to room.settings.neighborhood,
                 "cityName" to city.name,
                 "municipalityName" to (muni?.name ?: "Todos los municipios"),
                 "operation" to room.settings.operation,
                 "roundsCount" to room.settings.roundsCount,
-                "timerSeconds" to room.settings.timerSeconds
+                "timerSeconds" to room.settings.timerSeconds,
+                "speedBonus" to room.settings.speedBonus,
+                "gameMode" to room.settings.gameMode,
+                "finalDouble" to room.settings.finalDouble,
+                "excludeSpecialAlerts" to room.settings.excludeSpecialAlerts,
+                "propertyFilter" to room.settings.propertyFilter
             ),
             "players" to playersList,
             "roundNumber" to (room.currentRoundIndex + 1),
@@ -309,6 +463,7 @@ class GameEngine(
             "activePhotoIndex" to room.activePhotoIndex,
             "currentListing" to listing,
             "lastRoundResults" to room.lastRoundResults,
+            "finalStats" to room.finalStats,
             "serverNow" to System.currentTimeMillis()
         )
     }

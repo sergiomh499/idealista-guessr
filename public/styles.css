@@ -456,16 +456,39 @@ textarea {
 
 .game-rules-row {
   display: grid;
-  grid-template-columns: 1fr 1.25fr;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
   align-items: center;
+  margin-bottom: 10px;
+}
+
+.rules-checks-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
   margin-bottom: 16px;
 }
 
-.rules-checks {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.avatar-opt {
+  min-height: 38px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.avatar-opt.active {
+  background: var(--ink);
+  color: var(--lime);
+  border-color: var(--ink);
 }
 
 .reactions-feed {

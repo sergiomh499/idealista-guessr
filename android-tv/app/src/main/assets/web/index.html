@@ -38,11 +38,17 @@
         <button type="button" class="btn btn-lime btn-sm" id="btnOpenCatastro">
           Dirección / Catastro
         </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenLeaderboard">
+          Palmarés
+        </button>
         <button type="button" class="btn btn-ghost btn-sm" id="btnOpenImport">
           Importar Idealista
         </button>
         <button type="button" class="btn btn-ghost btn-sm" id="btnOpenCastHelp">
           Chromecast / Tailscale
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm hidden" id="btnToggleSound" aria-label="Activar o silenciar sonidos">
+          Sonido: ON
         </button>
         <button type="button" class="btn btn-ghost btn-sm hidden" id="btnFullscreen">
           Pantalla completa
@@ -52,13 +58,15 @@
 
     <!-- BANNER DE ERRORES / AVISOS -->
     <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+    <!-- REACCIONES FLOTANTES EN TV -->
+    <div id="tvReactionsFeed" class="reactions-feed" aria-live="polite"></div>
 
     <!-- VISTA 1: PORTADA / SELECCIÓN DE ROL -->
     <main id="viewLanding" class="view view-landing">
       <section class="landing-hero">
         <h1>Adivina el precio real de pisos en España con tus amigos</h1>
         <p class="landing-lead">
-          Proyecta la pantalla TV por Chromecast y que hasta 6 personas apuesten el precio en secreto desde su móvil, incluso fuera de casa por Tailscale.
+          Proyecta la pantalla TV por Chromecast y que hasta 20 personas apuesten el precio en secreto desde su móvil, incluso fuera de casa por Tailscale.
         </p>
       </section>
 
@@ -105,6 +113,17 @@
                 required
               />
             </div>
+            <div class="field-row">
+              <label>Accesorio de tu personaje</label>
+              <div class="avatar-picker" id="avatarPicker">
+                <button type="button" class="avatar-opt active" data-avatar="none">Clásico</button>
+                <button type="button" class="avatar-opt" data-avatar="casco">Casco obra</button>
+                <button type="button" class="avatar-opt" data-avatar="gafas">Gafas sol</button>
+                <button type="button" class="avatar-opt" data-avatar="chistera">Chistera</button>
+                <button type="button" class="avatar-opt" data-avatar="boina">Boina</button>
+                <button type="button" class="avatar-opt" data-avatar="gorra">Gorra</button>
+              </div>
+            </div>
             <button type="submit" class="btn btn-lime btn-lg">
               Entrar a la sala
             </button>
@@ -123,14 +142,21 @@
             <span class="meta-chip" id="tvCustomCountBadge">0 anuncios reales importados</span>
           </div>
 
-          <div class="location-picker-grid">
+          <div class="location-picker-grid location-picker-3">
             <div class="field-row">
-              <label for="tvSelectCity">Ciudad / Provincia</label>
+              <label for="tvSelectCity">Provincia (52 de España)</label>
               <select id="tvSelectCity"></select>
             </div>
             <div class="field-row">
               <label for="tvSelectMunicipality">Municipio</label>
+              <input id="tvMuniFilter" type="search" class="muni-filter-input" placeholder="Buscar municipio (ej. Parla)..." autocomplete="off" />
               <select id="tvSelectMunicipality"></select>
+            </div>
+            <div class="field-row">
+              <label for="tvSelectNeighborhood">Barrio / Distrito</label>
+              <select id="tvSelectNeighborhood">
+                <option value="all">Todos los barrios</option>
+              </select>
             </div>
           </div>
 
@@ -168,12 +194,45 @@
             Jugando en <strong>Madrid · Madrid Capital</strong> (Compra)
           </div>
 
+          <div class="game-rules-row">
+            <div class="field-row">
+              <label for="tvSelectGameMode">Modo de juego</label>
+              <select id="tvSelectGameMode">
+                <option value="classic">Clásico (más cercano gana)</option>
+                <option value="no_overbid">El Precio Justo (sin pasarse)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="tvSelectPropFilter">Tipo de vivienda</label>
+              <select id="tvSelectPropFilter">
+                <option value="all">Todas (pisos y casas)</option>
+                <option value="flats">Solo pisos / áticos</option>
+                <option value="houses">Solo casas / chalets</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="rules-checks-inline">
+            <label class="checkbox-inline" for="tvSpeedBonus">
+              <input id="tvSpeedBonus" type="checkbox" checked />
+              <span><strong>Bonus velocidad</strong> (+100 pts)</span>
+            </label>
+            <label class="checkbox-inline" for="tvFinalDouble">
+              <input id="tvFinalDouble" type="checkbox" checked />
+              <span><strong>Ronda Final x2</strong></span>
+            </label>
+            <label class="checkbox-inline" for="tvExcludeAlerts">
+              <input id="tvExcludeAlerts" type="checkbox" />
+              <span><strong>Excluir okupados / nuda propiedad</strong></span>
+            </label>
+          </div>
+
           <div class="tv-lobby-cta">
             <button type="button" class="btn btn-primary btn-lg" id="btnTvStartGame">
               Empezar partida
             </button>
             <p class="helper-note" id="tvStartHint">
-              Se necesita al menos 1 jugador conectado desde su móvil (máximo 6).
+              Se necesita al menos 1 jugador conectado desde su móvil (hasta 20 jugadores).
             </p>
           </div>
         </div>
@@ -181,7 +240,7 @@
         <div class="tv-lobby-join card">
           <div class="card-head">
             <h2>Únete con el móvil</h2>
-            <span class="players-counter" id="tvPlayersCounter">0 / 6 jugadores</span>
+            <span class="players-counter" id="tvPlayersCounter">0 / 20 jugadores</span>
           </div>
 
           <div class="qr-box">
@@ -244,10 +303,12 @@
             <div class="card listing-info-card">
               <h2 id="tvListingTitle">Piso en Chamberí</h2>
               <p class="listing-subtitle" id="tvListingSubtitle">Chamberí, Madrid Capital · Compra</p>
+              <div class="alerts-bar hidden" id="tvAlertsBar"></div>
 
               <div class="specs-bar" id="tvSpecsBar"></div>
               <div class="features-list" id="tvFeaturesList"></div>
-              <p class="listing-desc" id="tvListingDesc"></p>
+              <p class="listing-desc desc-clamped" id="tvListingDesc"></p>
+              <button type="button" class="btn-link-toggle hidden" id="btnTvToggleDesc">Leer descripción completa</button>
             </div>
 
             <div class="card live-players-card">
@@ -297,10 +358,22 @@
 
       <!-- TV PODIO FINAL -->
       <section id="tvFinished" class="tv-finished hidden">
+        <canvas id="confettiCanvas" class="confetti-canvas hidden"></canvas>
         <div class="card podium-card">
-          <h2>Resultado final</h2>
-          <p class="podium-subtitle" id="tvFinishedZone">Madrid · Madrid Capital</p>
+          <div class="podium-header">
+            <span class="podium-kicker" id="tvWinnerTagline">Agente inmobiliario de la noche</span>
+            <h2>Resultado final</h2>
+            <p class="podium-subtitle" id="tvFinishedZone">Madrid · Madrid Capital</p>
+          </div>
           <div class="podium-grid" id="tvPodiumGrid"></div>
+
+          <div class="awards-section hidden" id="tvAwardsSection">
+            <h3>Premios de la partida</h3>
+            <div class="awards-grid" id="tvAwardsGrid"></div>
+          </div>
+
+          <div class="market-stats-bar hidden" id="tvMarketStatsBar"></div>
+
           <ol class="standings-list standings-final" id="tvFinalList"></ol>
           <div class="podium-actions">
             <button type="button" class="btn btn-primary btn-lg" id="btnTvPlayAgain">
@@ -334,12 +407,19 @@
         <div id="mobRemoteControls" class="mob-remote hidden">
           <div class="remote-divider">Control remoto de la TV</div>
           <div class="field-row">
-            <label for="mobSelectCity">Ciudad / Provincia</label>
+            <label for="mobSelectCity">Provincia (52 de España)</label>
             <select id="mobSelectCity"></select>
           </div>
           <div class="field-row">
             <label for="mobSelectMunicipality">Municipio</label>
+            <input id="mobMuniFilter" type="search" class="muni-filter-input" placeholder="Buscar municipio..." autocomplete="off" />
             <select id="mobSelectMunicipality"></select>
+          </div>
+          <div class="field-row">
+            <label for="mobSelectNeighborhood">Barrio / Distrito</label>
+            <select id="mobSelectNeighborhood">
+              <option value="all">Todos los barrios</option>
+            </select>
           </div>
           <div class="remote-row-2">
             <div class="field-row">
@@ -358,6 +438,33 @@
               </select>
             </div>
           </div>
+          <div class="field-row">
+            <label for="mobSelectGameMode">Modo de juego</label>
+            <select id="mobSelectGameMode">
+              <option value="classic">Clásico (más cercano)</option>
+              <option value="no_overbid">Sin pasarse (0 si te pasas)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="mobSelectPropFilter">Tipo de vivienda</label>
+            <select id="mobSelectPropFilter">
+              <option value="all">Todas (pisos y casas)</option>
+              <option value="flats">Solo pisos / áticos</option>
+              <option value="houses">Solo casas / chalets</option>
+            </select>
+          </div>
+          <label class="checkbox-inline" for="mobSpeedBonus">
+            <input id="mobSpeedBonus" type="checkbox" checked />
+            <span>Bonus velocidad (+pts al más rápido)</span>
+          </label>
+          <label class="checkbox-inline" for="mobFinalDouble">
+            <input id="mobFinalDouble" type="checkbox" checked />
+            <span>Ronda Final x2</span>
+          </label>
+          <label class="checkbox-inline" for="mobExcludeAlerts">
+            <input id="mobExcludeAlerts" type="checkbox" />
+            <span>Excluir okupados / nuda propiedad</span>
+          </label>
           <button type="button" class="btn btn-primary btn-lg" id="btnMobStartGame">
             Empezar partida en TV
           </button>
@@ -393,9 +500,11 @@
               <span class="photo-counter" id="mobPhotoCounter">1 / 1</span>
             </div>
 
+            <div class="alerts-bar hidden" id="mobAlertsBar"></div>
             <div class="specs-bar specs-bar-mob" id="mobSpecsBar"></div>
             <div class="features-list" id="mobFeaturesList"></div>
-            <p class="listing-desc mob-desc" id="mobListingDesc"></p>
+            <p class="listing-desc mob-desc desc-clamped" id="mobListingDesc"></p>
+            <button type="button" class="btn-link-toggle hidden" id="btnMobToggleDesc">Leer descripción completa</button>
 
             <div class="mob-photo-controls hidden" id="mobTvPhotoControls">
               <button type="button" class="btn btn-ghost btn-sm" id="btnMobPrevPhoto">Foto anterior TV</button>
@@ -470,6 +579,12 @@
         <span class="reveal-label">Precio real</span>
         <strong class="mob-real-price" id="mobRevealRealPrice">350.000 €</strong>
         <div class="mob-my-result" id="mobMyResultBox"></div>
+        <div class="mob-reactions-bar" id="mobReactionsBar">
+          <button type="button" class="react-btn" data-react="¡Vaya robo!">¡Vaya robo!</button>
+          <button type="button" class="react-btn" data-react="¡Chollo!">¡Chollo!</button>
+          <button type="button" class="react-btn" data-react="¡Clavado!">¡Clavado!</button>
+          <button type="button" class="react-btn" data-react="Ni loco">Ni loco</button>
+        </div>
         <button type="button" class="btn btn-primary btn-lg hidden" id="btnMobNextRound">
           Siguiente piso en TV
         </button>
@@ -486,6 +601,21 @@
       </section>
     </main>
   </div>
+
+  <!-- MODAL: PALMARÉS HISTÓRICO DEL GRUPO -->
+  <dialog id="modalLeaderboard" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Palmarés histórico del grupo</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalLeaderboard">Cerrar</button>
+      </div>
+      <p class="modal-intro" id="leaderboardSubtitle">Cargando historial...</p>
+      <div id="leaderboardList" class="saved-list"></div>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnResetLeaderboard">Reiniciar historial</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- MODAL: DIRECCIÓN / REFERENCIA CATASTRAL + TASACIÓN AVM -->
   <dialog id="modalCatastro" class="modal">

@@ -5,7 +5,6 @@ function io() {
   let reqSeq = 0;
   let ws = null;
   const queue = [];
-
   function connect() {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(proto + "//" + location.host + "/ws");
@@ -22,13 +21,14 @@ function io() {
           cb(msg.data);
         } else if (msg.type === "room:state") {
           (handlers["room:state"] || []).forEach((fn) => fn(msg.state));
+        } else if (msg.type === "room:reaction") {
+          (handlers["room:reaction"] || []).forEach((fn) => fn(msg.data));
         }
       } catch {}
     };
     ws.onclose = () => setTimeout(connect, 1500);
   }
   connect();
-
   return {
     on(event, fn) {
       if (!handlers[event]) handlers[event] = [];
@@ -69,8 +69,55 @@ function io() {
     mobMap: null,
     mobMapLayer: null,
     mobMapKey: null,
-    lastCatastroData: null
+    lastCatastroData: null,
+    neighborhoodCache: {},
+    lastLoadedBarrioKey: null,
+    confettiPlayedFor: null,
+    soundEnabled: true,
+    audioCtx: null,
+    lastTickSec: null,
+    lastGuessedCount: 0,
+    lastPhase: null,
+    selectedAvatar: 'none'
   };
+
+  function playTone(freq, duration = 0.12, type = 'sine', gainVal = 0.08, delay = 0) {
+    if (!state.soundEnabled || state.role !== 'tv') return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!state.audioCtx) state.audioCtx = new Ctx();
+      if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+      const now = state.audioCtx.currentTime + delay;
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Audio opcional
+    }
+  }
+
+  function playSoundCue(kind) {
+    if (kind === 'tick') playTone(880, 0.07, 'triangle', 0.06);
+    else if (kind === 'guess') playTone(660, 0.1, 'sine', 0.07);
+    else if (kind === 'reveal') {
+      playTone(523.25, 0.14, 'triangle', 0.08, 0);
+      playTone(659.25, 0.16, 'triangle', 0.08, 0.1);
+      playTone(783.99, 0.24, 'triangle', 0.09, 0.2);
+    } else if (kind === 'podium') {
+      playTone(523.25, 0.14, 'triangle', 0.09, 0);
+      playTone(659.25, 0.14, 'triangle', 0.09, 0.12);
+      playTone(783.99, 0.14, 'triangle', 0.09, 0.24);
+      playTone(1046.5, 0.36, 'triangle', 0.1, 0.36);
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -141,15 +188,62 @@ function io() {
       .join('');
   }
 
-  function populateMunicipalitySelect(selectEl, cityId, includeAll = true) {
+  async function loadNeighborhoodsFor(cityId, municipalityId, operation, selectedValue = 'all') {
+    const key = `${cityId}|${municipalityId}|${operation}`;
+    const tvSel = $('tvSelectNeighborhood');
+    const mobSel = $('mobSelectNeighborhood');
+
+    const renderOpts = (list) => {
+      const opts =
+        '<option value="all">Todos los barrios</option>' +
+        list.map((b) => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)} (${b.count})</option>`).join('');
+      tvSel.innerHTML = opts;
+      mobSel.innerHTML = opts;
+      const exists = selectedValue === 'all' || list.some((b) => b.name === selectedValue);
+      const val = exists ? selectedValue : 'all';
+      tvSel.value = val;
+      mobSel.value = val;
+    };
+
+    if (!municipalityId || municipalityId === 'all') {
+      renderOpts([]);
+      return;
+    }
+
+    if (state.neighborhoodCache[key]) {
+      renderOpts(state.neighborhoodCache[key]);
+      return;
+    }
+
+    tvSel.innerHTML = '<option value="all">Cargando barrios...</option>';
+    mobSel.innerHTML = '<option value="all">Cargando barrios...</option>';
+    try {
+      const res = await fetch(
+        `/api/neighborhoods?cityId=${encodeURIComponent(cityId)}&municipalityId=${encodeURIComponent(municipalityId)}&operation=${encodeURIComponent(operation)}`
+      ).then((r) => r.json());
+      const list = Array.isArray(res.neighborhoods) ? res.neighborhoods : [];
+      state.neighborhoodCache[key] = list;
+      renderOpts(list);
+    } catch {
+      renderOpts([]);
+    }
+  }
+
+  function populateMunicipalitySelect(selectEl, cityId, includeAll = true, filterText = '') {
     const city = state.cities.find((c) => c.id === cityId) || state.cities[0];
     if (!city) return;
-    const allOpt = includeAll ? `<option value="all">Todos los municipios de ${city.name}</option>` : '';
+    const normFilter = String(filterText || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const list = normFilter
+      ? city.municipalities.filter((m) =>
+          m.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(normFilter)
+        )
+      : city.municipalities;
+    const allOpt = includeAll && !normFilter ? `<option value="all">Todos los municipios de ${city.name}</option>` : '';
     selectEl.innerHTML =
       allOpt +
-      city.municipalities
-        .map((m) => `<option value="${m.id}">${m.name}</option>`)
-        .join('');
+      (list.length
+        ? list.map((m) => `<option value="${m.id}">${m.name}</option>`).join('')
+        : '<option value="all">Sin coincidencias</option>');
   }
 
   function setupNetworkSelectors(net) {
@@ -178,8 +272,8 @@ function io() {
   function updateCustomListingsBadge(count) {
     $('tvCustomCountBadge').textContent =
       count > 0
-        ? `Fotocasa en vivo + ${count} de Idealista`
-        : 'Anuncios reales en vivo (Fotocasa)';
+        ? `6 portales en vivo + ${count} propios`
+        : '6 fuentes reales en vivo';
     $('savedCountTab').textContent = String(count);
   }
 
@@ -203,6 +297,7 @@ function io() {
     $('viewTV').classList.toggle('hidden', role !== 'tv');
     $('viewMobile').classList.toggle('hidden', role !== 'mobile');
     $('btnFullscreen').classList.toggle('hidden', role !== 'tv');
+    $('btnToggleSound').classList.toggle('hidden', role !== 'tv');
     $('topRoomBadge').classList.toggle('hidden', !state.roomCode);
     if (state.roomCode) $('topRoomCode').textContent = state.roomCode;
   }
@@ -239,7 +334,7 @@ function io() {
       return;
     }
     const savedPlayerId = localStorage.getItem(`pj_player_${code}`) || null;
-    socket.emit('room:join', { code, name, playerId: savedPlayerId }, (res) => {
+    socket.emit('room:join', { code, name, playerId: savedPlayerId, avatar: state.selectedAvatar }, (res) => {
       if (!res || res.error) {
         showToast(res?.error || 'No se pudo unir a la sala.');
         return;
@@ -249,6 +344,7 @@ function io() {
       state.room = res.state;
       localStorage.setItem(`pj_player_${state.roomCode}`, state.playerId);
       localStorage.setItem('pj_last_name', name);
+      localStorage.setItem('pj_last_avatar', state.selectedAvatar);
       switchView('mobile');
       renderRoom();
     });
@@ -261,11 +357,18 @@ function io() {
     const city = state.cities.find((c) => c.id === cityId);
     const firstMuni = city?.municipalities[0]?.id || 'all';
     $('tvSelectMunicipality').value = firstMuni;
-    emitSettings({ cityId, municipalityId: firstMuni });
+    emitSettings({ cityId, municipalityId: firstMuni, neighborhood: 'all' });
+    loadNeighborhoodsFor(cityId, firstMuni, state.room?.settings.operation || 'sale', 'all');
   });
 
   $('tvSelectMunicipality').addEventListener('change', (e) => {
-    emitSettings({ municipalityId: e.target.value });
+    const muniId = e.target.value;
+    emitSettings({ municipalityId: muniId, neighborhood: 'all' });
+    loadNeighborhoodsFor($('tvSelectCity').value, muniId, state.room?.settings.operation || 'sale', 'all');
+  });
+
+  $('tvSelectNeighborhood').addEventListener('change', (e) => {
+    emitSettings({ neighborhood: e.target.value });
   });
 
   $('tvOpGroup').addEventListener('click', (e) => {
@@ -281,6 +384,236 @@ function io() {
   $('tvSelectTimer').addEventListener('change', (e) => {
     emitSettings({ timerSeconds: Number(e.target.value) });
   });
+
+  $('btnToggleSound').addEventListener('click', () => {
+    state.soundEnabled = !state.soundEnabled;
+    $('btnToggleSound').textContent = state.soundEnabled ? 'Sonido: ON' : 'Sonido: OFF';
+    if (state.soundEnabled) playSoundCue('guess');
+  });
+
+  $('tvMuniFilter').addEventListener('input', (e) => {
+    const cityId = $('tvSelectCity').value;
+    populateMunicipalitySelect($('tvSelectMunicipality'), cityId, true, e.target.value);
+    const firstVal = $('tvSelectMunicipality').value;
+    if (firstVal && firstVal !== 'all') {
+      emitSettings({ municipalityId: firstVal, neighborhood: 'all' });
+      loadNeighborhoodsFor(cityId, firstVal, state.room?.settings.operation || 'sale', 'all');
+    }
+  });
+
+  $('mobMuniFilter').addEventListener('input', (e) => {
+    const cityId = $('mobSelectCity').value;
+    populateMunicipalitySelect($('mobSelectMunicipality'), cityId, true, e.target.value);
+    const firstVal = $('mobSelectMunicipality').value;
+    if (firstVal && firstVal !== 'all') {
+      emitSettings({ municipalityId: firstVal, neighborhood: 'all' });
+      loadNeighborhoodsFor(cityId, firstVal, state.room?.settings.operation || 'sale', 'all');
+    }
+  });
+
+  $('tvSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
+  $('mobSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
+  $('tvSelectPropFilter').addEventListener('change', (e) => emitSettings({ propertyFilter: e.target.value }));
+  $('mobSelectPropFilter').addEventListener('change', (e) => emitSettings({ propertyFilter: e.target.value }));
+  $('tvFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
+  $('mobFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
+  $('tvExcludeAlerts').addEventListener('change', (e) => emitSettings({ excludeSpecialAlerts: e.target.checked }));
+  $('mobExcludeAlerts').addEventListener('change', (e) => emitSettings({ excludeSpecialAlerts: e.target.checked }));
+
+  $('avatarPicker').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-avatar]');
+    if (!btn) return;
+    state.selectedAvatar = btn.dataset.avatar;
+    [...$('avatarPicker').querySelectorAll('[data-avatar]')].forEach((b) =>
+      b.classList.toggle('active', b.dataset.avatar === state.selectedAvatar)
+    );
+  });
+
+  $('btnOpenLeaderboard').addEventListener('click', async () => {
+    $('modalLeaderboard').showModal();
+    await loadLeaderboardModal();
+  });
+
+  async function loadLeaderboardModal() {
+    try {
+      const data = await fetch('/api/leaderboard').then((r) => r.json());
+      $('leaderboardSubtitle').textContent = `Total de partidas jugadas: ${data.gamesTotal || 0}`;
+      const list = data.players || [];
+      if (!list.length) {
+        $('leaderboardList').innerHTML =
+          '<p class="helper-note">Todavía no hay partidas terminadas. Completa una partida para estrenar el palmarés.</p>';
+        return;
+      }
+      $('leaderboardList').innerHTML = list
+        .map(
+          (p, idx) => `
+          <div class="saved-item">
+            <div class="slot-identity">
+              <strong>#${idx + 1}</strong>
+              <span class="player-dot" style="background:${p.color}"></span>
+              <div>
+                <strong>${escapeHtml(p.name)}</strong>
+                <div class="helper-note">${p.wins} victorias · ${p.gamesPlayed} partidas · Media ${p.avgScore} pts${p.bestErrorPct !== null ? ` · Récord ${p.bestErrorPct}% error` : ''}</div>
+              </div>
+            </div>
+            <strong>Máx ${p.bestScore} pts</strong>
+          </div>`
+        )
+        .join('');
+    } catch {
+      $('leaderboardSubtitle').textContent = 'Historial no disponible en este modo.';
+    }
+  }
+
+  $('btnResetLeaderboard').addEventListener('click', async () => {
+    await fetch('/api/leaderboard', { method: 'DELETE' });
+    loadLeaderboardModal();
+    showToast('Palmarés reiniciado.');
+  });
+
+  $('mobReactionsBar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-react]');
+    if (!btn || !state.roomCode || !state.playerId) return;
+    socket.emit('game:react', { code: state.roomCode, playerId: state.playerId, text: btn.dataset.react });
+    btn.disabled = true;
+    setTimeout(() => { btn.disabled = false; }, 1400);
+  });
+
+  $('tvSpeedBonus').addEventListener('change', (e) => {
+    emitSettings({ speedBonus: e.target.checked });
+  });
+
+  $('mobSpeedBonus').addEventListener('change', (e) => {
+    emitSettings({ speedBonus: e.target.checked });
+  });
+
+  function setupDescToggle(descId, btnId, text) {
+    const descEl = $(descId);
+    const btnEl = $(btnId);
+    descEl.textContent = text || '';
+    descEl.classList.remove('expanded');
+    descEl.classList.add('desc-clamped');
+    const isLong = String(text || '').length > 180;
+    btnEl.classList.toggle('hidden', !isLong);
+    btnEl.textContent = 'Leer descripción completa';
+  }
+
+  $('btnTvToggleDesc').addEventListener('click', () => {
+    const d = $('tvListingDesc');
+    const expanded = d.classList.toggle('expanded');
+    d.classList.toggle('desc-clamped', !expanded);
+    $('btnTvToggleDesc').textContent = expanded ? 'Ocultar descripción' : 'Leer descripción completa';
+  });
+
+  $('btnMobToggleDesc').addEventListener('click', () => {
+    const d = $('mobListingDesc');
+    const expanded = d.classList.toggle('expanded');
+    d.classList.toggle('desc-clamped', !expanded);
+    $('btnMobToggleDesc').textContent = expanded ? 'Ocultar descripción' : 'Leer descripción completa';
+  });
+
+  function renderAlerts(containerId, alerts) {
+    const el = $(containerId);
+    if (!Array.isArray(alerts) || !alerts.length) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = alerts
+      .map((a) => `<span class="alert-pill ${escapeHtml(a.type)}">Aviso: ${escapeHtml(a.label)}</span>`)
+      .join('');
+  }
+
+  function buildMiniCharacterSvg(color, rank, avatar = 'none') {
+    const safeColor = color || '#B62682';
+    let hat = '';
+    if (rank === 1) {
+      hat = `<path d="M26 22 L32 10 L40 18 L48 10 L54 22 Z" fill="#F59E0B" stroke="#1B1E23" stroke-width="2.2" stroke-linejoin="round"/>`;
+    } else if (avatar === 'casco') {
+      hat = `<path d="M22 28 C22 14 58 14 58 28 Z" fill="#FACC15" stroke="#1B1E23" stroke-width="2.2"/><rect x="18" y="25" width="44" height="5" rx="2.5" fill="#EAB308" stroke="#1B1E23" stroke-width="2"/>`;
+    } else if (avatar === 'chistera') {
+      hat = `<rect x="28" y="6" width="24" height="17" rx="3" fill="#1B1E23"/><rect x="20" y="21" width="40" height="5" rx="2.5" fill="#1B1E23"/><rect x="28" y="17" width="24" height="3.5" fill="#B62682"/>`;
+    } else if (avatar === 'boina') {
+      hat = `<ellipse cx="40" cy="21" rx="19" ry="7" fill="#1B1E23"/><line x1="40" y1="14" x2="43" y2="10" stroke="#1B1E23" stroke-width="2.5" stroke-linecap="round"/>`;
+    } else if (avatar === 'gorra') {
+      hat = `<path d="M23 26 C23 15 57 15 57 26 Z" fill="${safeColor}" stroke="#1B1E23" stroke-width="2.2"/><path d="M40 25 H64" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`;
+    }
+    const eyes =
+      rank === 1 || avatar === 'gafas'
+        ? `<rect x="27" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><rect x="42" y="34" width="11" height="7" rx="3" fill="#1B1E23"/><line x1="38" y1="37" x2="42" y2="37" stroke="#1B1E23" stroke-width="2"/>`
+        : rank === 3
+          ? `<circle cx="33" cy="37" r="2.8" fill="#1B1E23"/><path d="M44 37 Q47 34 50 37" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>`
+          : `<circle cx="33" cy="37" r="2.8" fill="#1B1E23"/><circle cx="47" cy="37" r="2.8" fill="#1B1E23"/>`;
+    const medal =
+      rank === 2
+        ? `<circle cx="40" cy="64" r="6" fill="#CBD5E1" stroke="#1B1E23" stroke-width="2"/>`
+        : rank === 3
+          ? `<circle cx="40" cy="64" r="6" fill="#D97706" stroke="#1B1E23" stroke-width="2"/>`
+          : '';
+    const arms =
+      rank === 1
+        ? `<path d="M22 56 L11 42 M58 56 L69 42" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`
+        : `<path d="M22 58 L14 66 M58 58 L66 66" stroke="#1B1E23" stroke-width="4" stroke-linecap="round"/>`;
+
+    return `
+      <svg viewBox="0 0 80 80" width="100%" height="100%" aria-hidden="true">
+        ${arms}
+        <rect x="22" y="48" width="36" height="26" rx="12" fill="${safeColor}" stroke="#1B1E23" stroke-width="2.5"/>
+        <circle cx="40" cy="36" r="18" fill="#FFF7ED" stroke="#1B1E23" stroke-width="2.5"/>
+        ${hat}
+        ${eyes}
+        <path d="M34 44 Q40 49 46 44" fill="none" stroke="#1B1E23" stroke-width="2.4" stroke-linecap="round"/>
+        ${medal}
+      </svg>`;
+  }
+
+  function launchConfettiOnce(key) {
+    if (state.confettiPlayedFor === key) return;
+    state.confettiPlayedFor = key;
+    const canvas = $('confettiCanvas');
+    if (!canvas) return;
+    canvas.classList.remove('hidden');
+    const ctx = canvas.getContext('2d');
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const colors = ['#DFF74D', '#B62682', '#1B1E23', '#F59E0B', '#0F766E', '#1D4ED8'];
+    const pieces = Array.from({ length: 110 }, () => ({
+      x: Math.random() * canvas.width,
+      y: -20 - Math.random() * 240,
+      w: 8 + Math.random() * 7,
+      h: 6 + Math.random() * 6,
+      vx: (Math.random() - 0.5) * 4,
+      vy: 3 + Math.random() * 4.5,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.2,
+      color: colors[Math.floor(Math.random() * colors.length)]
+    }));
+
+    const started = performance.now();
+    function frame(now) {
+      const elapsed = now - started;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const p of pieces) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        ctx.restore();
+      }
+      if (elapsed < 4200) {
+        requestAnimationFrame(frame);
+      } else {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.classList.add('hidden');
+      }
+    }
+    requestAnimationFrame(frame);
+  }
 
   $('selectQrBaseUrl').addEventListener('change', (e) => {
     state.selectedQrBaseUrl = e.target.value;
@@ -304,11 +637,18 @@ function io() {
     const city = state.cities.find((c) => c.id === cityId);
     const firstMuni = city?.municipalities[0]?.id || 'all';
     $('mobSelectMunicipality').value = firstMuni;
-    emitSettings({ cityId, municipalityId: firstMuni });
+    emitSettings({ cityId, municipalityId: firstMuni, neighborhood: 'all' });
+    loadNeighborhoodsFor(cityId, firstMuni, state.room?.settings.operation || 'sale', 'all');
   });
 
   $('mobSelectMunicipality').addEventListener('change', (e) => {
-    emitSettings({ municipalityId: e.target.value });
+    const muniId = e.target.value;
+    emitSettings({ municipalityId: muniId, neighborhood: 'all' });
+    loadNeighborhoodsFor($('mobSelectCity').value, muniId, state.room?.settings.operation || 'sale', 'all');
+  });
+
+  $('mobSelectNeighborhood').addEventListener('change', (e) => {
+    emitSettings({ neighborhood: e.target.value });
   });
 
   $('mobSelectOp').addEventListener('change', (e) => {
@@ -588,6 +928,10 @@ function io() {
       mobPill.textContent = `${secs}s`;
       tvPill.classList.toggle('urgent', secs <= 7);
       mobPill.classList.toggle('urgent', secs <= 7);
+      if (secs > 0 && secs <= 5 && state.lastTickSec !== secs) {
+        state.lastTickSec = secs;
+        playSoundCue('tick');
+      }
     };
     tick();
     state.timerInterval = setInterval(tick, 250);
@@ -619,28 +963,43 @@ function io() {
     if (room.phase === 'lobby') {
       $('tvBigRoomCode').textContent = room.code;
       $('tvSelectCity').value = room.settings.cityId;
-      populateMunicipalitySelect($('tvSelectMunicipality'), room.settings.cityId, true);
+      populateMunicipalitySelect($('tvSelectMunicipality'), room.settings.cityId, true, $('tvMuniFilter').value);
       $('tvSelectMunicipality').value = room.settings.municipalityId;
       $('tvSelectRounds').value = String(room.settings.roundsCount);
       $('tvSelectTimer').value = String(room.settings.timerSeconds);
+      $('tvSpeedBonus').checked = Boolean(room.settings.speedBonus);
+      $('tvSelectGameMode').value = room.settings.gameMode || 'classic';
+      $('tvSelectPropFilter').value = room.settings.propertyFilter || 'all';
+      $('tvFinalDouble').checked = Boolean(room.settings.finalDouble);
+      $('tvExcludeAlerts').checked = Boolean(room.settings.excludeSpecialAlerts);
 
       [...$('tvOpGroup').querySelectorAll('[data-op]')].forEach((b) => {
         b.classList.toggle('active', b.dataset.op === room.settings.operation);
       });
 
       const opText = room.settings.operation === 'rent' ? 'Alquiler (€/mes)' : 'Compra';
-      $('tvZoneSummary').innerHTML = `Jugando en <strong>${room.settings.cityName} · ${room.settings.municipalityName}</strong> (${opText})`;
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('tvZoneSummary').innerHTML = `Jugando en <strong>${room.settings.cityName} · ${room.settings.municipalityName}${barrioText}</strong> (${opText})`;
+
+      const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
+      if (state.lastLoadedBarrioKey !== bKey) {
+        state.lastLoadedBarrioKey = bKey;
+        loadNeighborhoodsFor(room.settings.cityId, room.settings.municipalityId, room.settings.operation, room.settings.neighborhood || 'all');
+      } else {
+        $('tvSelectNeighborhood').value = room.settings.neighborhood || 'all';
+      }
 
       $('tvPlayersCounter').textContent = `${room.players.length} / ${room.maxPlayers} jugadores`;
       $('btnTvStartGame').disabled = room.players.length === 0;
       $('tvStartHint').textContent =
         room.players.length === 0
-          ? 'Se necesita al menos 1 jugador conectado desde su móvil (máximo 6).'
+          ? `Se necesita al menos 1 jugador conectado desde su móvil (hasta ${room.maxPlayers} jugadores).`
           : 'Todo listo. Pulsa para lanzar el primer piso.';
 
-      // 6 huecos
+      // Mostrar jugadores conectados + hasta 2 huecos libres visibles (soporta hasta 20 sin saturar)
       const slotsHtml = [];
-      for (let i = 0; i < room.maxPlayers; i++) {
+      const visibleSlots = Math.min(room.maxPlayers, Math.max(4, room.players.length + 2));
+      for (let i = 0; i < visibleSlots; i++) {
         const p = room.players[i];
         if (p) {
           slotsHtml.push(`
@@ -663,7 +1022,11 @@ function io() {
     if (room.phase === 'guessing' && room.currentListing) {
       const item = room.currentListing;
       const opText = item.operation === 'rent' ? 'Alquiler' : 'Compra';
-      $('tvRoundBadge').textContent = `Ronda ${room.roundNumber} / ${room.totalRounds}`;
+      const isFinalDouble =
+        room.settings.finalDouble &&
+        room.totalRounds >= 2 &&
+        room.roundNumber === room.totalRounds;
+      $('tvRoundBadge').textContent = `Ronda ${room.roundNumber} / ${room.totalRounds}${isFinalDouble ? ' · FINAL x2' : ''}`;
       $('tvRoundZone').textContent = `${item.cityName || room.settings.cityName} · ${item.municipalityName}`;
       $('tvSourceBadge').textContent = item.sourceLabel || 'Mercado España';
       $('tvSourceBadge').classList.toggle('real', item.source !== 'mercado-es');
@@ -684,6 +1047,7 @@ function io() {
 
       $('tvListingTitle').textContent = item.title;
       $('tvListingSubtitle').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName} · ${opText}`;
+      renderAlerts('tvAlertsBar', item.alerts);
       $('tvMapAddress').textContent = item.ubication || item.municipalityName;
       updateLeafletMap('tv', Number(item.lat) || 40.4168, Number(item.lng) || -3.7038, item.ubication || item.title);
       $('tvSpecsBar').innerHTML = `
@@ -695,7 +1059,11 @@ function io() {
       $('tvFeaturesList').innerHTML = (item.features || [])
         .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
         .join('');
-      $('tvListingDesc').textContent = item.description || '';
+      const tvRoundKey = `tv-${room.code}-${room.roundNumber}-${item.id}`;
+      if (state.lastTvDescKey !== tvRoundKey) {
+        state.lastTvDescKey = tvRoundKey;
+        setupDescToggle('tvListingDesc', 'btnTvToggleDesc', item.description || '');
+      }
 
       $('tvLivePlayers').innerHTML = room.players
         .map(
@@ -717,7 +1085,9 @@ function io() {
       const op = item.operation;
 
       setImgWithFallback($('tvRevealPhoto'), item.photos?.[0], item.title);
-      $('tvRevealLabel').textContent = op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta';
+      $('tvRevealLabel').textContent =
+        (op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta') +
+        (res.isFinalDouble ? ' · RONDA FINAL x2' : '');
       $('tvRevealPrice').textContent = formatEuro(res.realPrice, op);
       $('tvRevealPerM2').textContent = op === 'rent' ? `${res.pricePerM2} €/m²·mes` : `${res.pricePerM2.toLocaleString('es-ES')} €/m²`;
       $('tvRevealTitle').textContent = `${item.title} (${item.m2} m²)`;
@@ -725,11 +1095,22 @@ function io() {
       const extLink = $('tvRevealExternalLink');
       if (item.url) {
         extLink.href = item.url;
-        extLink.textContent = item.url.includes('fotocasa.es')
+        const u = item.url;
+        extLink.textContent = u.includes('fotocasa.es')
           ? 'Ver anuncio real en Fotocasa'
-          : item.url.includes('sedecatastro.gob.es')
-            ? 'Ver ficha en el Catastro Oficial'
-            : 'Ver anuncio real en Idealista';
+          : u.includes('pisos.com')
+            ? 'Ver anuncio real en Pisos.com'
+            : u.includes('tecnocasa.es')
+              ? 'Ver anuncio real en Tecnocasa'
+              : u.includes('redpiso.es')
+                ? 'Ver anuncio real en Redpiso'
+                : u.includes('globaliza.com')
+                  ? 'Ver anuncio real en Globaliza'
+                  : u.includes('thinkspain.com')
+                    ? 'Ver anuncio real en ThinkSpain'
+                    : u.includes('sedecatastro.gob.es')
+                      ? 'Ver ficha en el Catastro Oficial'
+                      : 'Ver anuncio real en Idealista';
         extLink.classList.remove('hidden');
       } else {
         extLink.classList.add('hidden');
@@ -743,10 +1124,14 @@ function io() {
       $('tvRoundResultsList').innerHTML = res.entries
         .map((e) => {
           const diffSign = e.diff > 0 ? '+' : '';
+          const extras = [];
+          if (e.bonusPoints) extras.push(`+${e.bonusPoints} mejor`);
+          if (e.speedPoints) extras.push(`+${e.speedPoints} rápido`);
+          const timeTag = e.responseSec !== null && e.responseSec !== undefined ? ` · ${e.responseSec}s` : '';
           const diffText =
             e.guess === null
               ? 'No envió apuesta'
-              : `${diffSign}${e.errorPct}% · ${e.badge}${e.bonusPoints ? ' (+50 mejor)' : ''}`;
+              : `${diffSign}${e.errorPct}% · ${e.badge}${timeTag}${extras.length ? ` (${extras.join(', ')})` : ''}`;
           return `
             <div class="result-row">
               <div class="slot-identity">
@@ -778,21 +1163,101 @@ function io() {
     }
 
     if (room.phase === 'finished') {
-      $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}`;
+      const winner = room.players[0];
+      const winnerTitles = [
+        'Especulador Supremo',
+        'Fondo Buitre Honorífico',
+        'El Warren Buffett del Ladrillo',
+        'CEO de la Burbuja Inmobiliaria',
+        'Dueño de medio municipio',
+        'Te compra el piso sin verlo'
+      ];
+      const secondTitles = [
+        'Se quedó a unas arras',
+        'El de la contraoferta',
+        'Agente inmobiliario en prácticas'
+      ];
+      const thirdTitles = [
+        'Le da para una plaza de garaje',
+        'Al menos paga el IBI',
+        'Vive de alquiler pero con criterio'
+      ];
+      const seed = (winner?.score || 0) + room.players.length;
+      const winnerTitle = winnerTitles[seed % winnerTitles.length];
+      $('tvWinnerTagline').textContent = winner
+        ? `${winner.name} — ${winnerTitle}`
+        : 'Fin de partida';
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}${barrioText}`;
+
+      launchConfettiOnce(`${room.code}-${room.roundNumber}-${winner?.score || 0}`);
+
       const top3 = room.players.slice(0, 3);
       const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
       $('tvPodiumGrid').innerHTML = order
         .map((p) => {
           const realPos = room.players.findIndex((x) => x.id === p.id) + 1;
+          const posClass = realPos === 1 ? 'first' : realPos === 2 ? 'second' : 'third';
+          const roleJoke =
+            realPos === 1
+              ? winnerTitle
+              : realPos === 2
+                ? secondTitles[seed % secondTitles.length]
+                : thirdTitles[seed % thirdTitles.length];
           return `
-            <div class="podium-place ${realPos === 1 ? 'first' : ''}">
-              <span>#${realPos}</span>
+            <div class="podium-place ${posClass}">
+              <div class="mini-char-wrap">${buildMiniCharacterSvg(p.color, realPos, p.avatar)}</div>
+              <span class="podium-rank-pill">#${realPos}</span>
               <strong>${escapeHtml(p.name)}</strong>
-              <div>${p.score} pts</div>
-              <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}</small>
+              <span class="podium-joke">${escapeHtml(roleJoke)}</span>
+              <div class="podium-score">${p.score} pts</div>
+              <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}${p.avgResponseSec !== null ? ` · ${p.avgResponseSec}s` : ''}</small>
             </div>`;
         })
         .join('');
+
+      const fs = room.finalStats;
+      if (fs && Array.isArray(fs.awards) && fs.awards.length) {
+        $('tvAwardsSection').classList.remove('hidden');
+        $('tvAwardsGrid').innerHTML = fs.awards
+          .map(
+            (a) => `
+            <div class="award-card">
+              <span class="award-title">${escapeHtml(a.title)}</span>
+              <div class="award-player">
+                <span class="player-dot" style="background:${a.color}"></span>
+                <span>${escapeHtml(a.player)}</span>
+              </div>
+              <span class="award-detail">${escapeHtml(a.detail)}</span>
+            </div>`
+          )
+          .join('');
+      } else {
+        $('tvAwardsSection').classList.add('hidden');
+      }
+
+      if (fs && fs.avgPrice > 0) {
+        const op = room.settings.operation;
+        $('tvMarketStatsBar').classList.remove('hidden');
+        $('tvMarketStatsBar').innerHTML = `
+          <div class="market-stat-cell">
+            <span>Precio medio jugado</span>
+            <strong>${formatEuro(fs.avgPrice, op)}</strong>
+            <small>${fs.roundsPlayed} viviendas</small>
+          </div>
+          <div class="market-stat-cell">
+            <span>Vivienda más cara</span>
+            <strong>${fs.mostExpensive ? formatEuro(fs.mostExpensive.price, op) : '—'}</strong>
+            <small>${escapeHtml(fs.mostExpensive?.title || '')}</small>
+          </div>
+          <div class="market-stat-cell">
+            <span>Vivienda más barata</span>
+            <strong>${fs.cheapest ? formatEuro(fs.cheapest.price, op) : '—'}</strong>
+            <small>${escapeHtml(fs.cheapest?.title || '')}</small>
+          </div>`;
+      } else {
+        $('tvMarketStatsBar').classList.add('hidden');
+      }
 
       $('tvFinalList').innerHTML = room.players
         .map(
@@ -803,7 +1268,7 @@ function io() {
               <span class="player-dot" style="background:${p.color}"></span>
               <span>${escapeHtml(p.name)}</span>
             </div>
-            <span>${p.bestErrorPct !== null ? `Mejor: ${p.bestErrorPct}% error · ` : ''}<strong>${p.score} pts</strong></span>
+            <span>${p.avgErrorPct !== null ? `${p.avgErrorPct}% err · ` : ''}${p.avgResponseSec !== null ? `${p.avgResponseSec}s · ` : ''}<strong>${p.score} pts</strong></span>
           </li>`
         )
         .join('');
@@ -855,7 +1320,8 @@ function io() {
 
     if (room.phase === 'lobby') {
       const opText = room.settings.operation === 'rent' ? 'Alquiler' : 'Compra';
-      $('mobLobbyZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName} (${opText}, ${room.settings.roundsCount} rondas)`;
+      const barrioText = room.settings.neighborhood && room.settings.neighborhood !== 'all' ? ` · ${room.settings.neighborhood}` : '';
+      $('mobLobbyZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}${barrioText} (${opText}, ${room.settings.roundsCount} rondas)`;
       $('mobLobbyPlayers').innerHTML = room.players
         .map(
           (p) => `
@@ -870,10 +1336,22 @@ function io() {
       $('mobWaitingHostMsg').classList.toggle('hidden', me.isController);
       if (me.isController) {
         $('mobSelectCity').value = room.settings.cityId;
-        populateMunicipalitySelect($('mobSelectMunicipality'), room.settings.cityId, true);
+        populateMunicipalitySelect($('mobSelectMunicipality'), room.settings.cityId, true, $('mobMuniFilter').value);
         $('mobSelectMunicipality').value = room.settings.municipalityId;
         $('mobSelectOp').value = room.settings.operation;
         $('mobSelectRounds').value = String(room.settings.roundsCount);
+        $('mobSpeedBonus').checked = Boolean(room.settings.speedBonus);
+        $('mobSelectGameMode').value = room.settings.gameMode || 'classic';
+        $('mobSelectPropFilter').value = room.settings.propertyFilter || 'all';
+        $('mobFinalDouble').checked = Boolean(room.settings.finalDouble);
+        $('mobExcludeAlerts').checked = Boolean(room.settings.excludeSpecialAlerts);
+        const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
+        if (state.lastLoadedBarrioKey !== bKey) {
+          state.lastLoadedBarrioKey = bKey;
+          loadNeighborhoodsFor(room.settings.cityId, room.settings.municipalityId, room.settings.operation, room.settings.neighborhood || 'all');
+        } else {
+          $('mobSelectNeighborhood').value = room.settings.neighborhood || 'all';
+        }
       }
     }
 
@@ -900,6 +1378,7 @@ function io() {
       $('mobRoundBadge').textContent = `Ronda ${room.roundNumber}/${room.totalRounds}`;
       $('mobPropTitle').textContent = item.title;
       $('mobPropUbication').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName}`;
+      renderAlerts('mobAlertsBar', item.alerts);
 
       $('mobSpecsBar').innerHTML = `
         <div class="spec-cell"><strong>${item.m2} m²</strong><span>Superficie</span></div>
@@ -910,7 +1389,10 @@ function io() {
       $('mobFeaturesList').innerHTML = (item.features || [])
         .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
         .join('');
-      $('mobListingDesc').textContent = item.description || '';
+      if (state.lastMobDescKey !== roundKey) {
+        state.lastMobDescKey = roundKey;
+        setupDescToggle('mobListingDesc', 'btnMobToggleDesc', item.description || '');
+      }
       $('mobMapCaption').textContent = `Zona aproximada: ${item.ubication || item.neighborhood || item.municipalityName}, ${item.municipalityName}`;
       $('mobTvPhotoControls').classList.toggle('hidden', !me.isController);
 
@@ -935,9 +1417,9 @@ function io() {
 
       if (myEntry && myEntry.guess !== null) {
         $('mobMyResultBox').innerHTML = `
-          <div>Tu apuesta: <strong>${formatEuro(myEntry.guess, op)}</strong></div>
+          <div>Tu apuesta: <strong>${formatEuro(myEntry.guess, op)}</strong> (${myEntry.responseSec ?? '—'}s)</div>
           <div>Desviación: <strong>${myEntry.errorPct}%</strong> (${myEntry.badge})</div>
-          <div>Puntos ganados: <strong>+${myEntry.roundPoints} pts</strong> · Vas <strong>#${myRank}</strong></div>
+          <div>Puntos ganados: <strong>+${myEntry.roundPoints} pts</strong>${myEntry.speedPoints ? ` (+${myEntry.speedPoints} velocidad)` : ''} · Vas <strong>#${myRank}</strong></div>
         `;
       } else {
         $('mobMyResultBox').innerHTML = `<div>No llegaste a enviar apuesta en esta ronda. Vas <strong>#${myRank}</strong>.</div>`;
@@ -951,9 +1433,12 @@ function io() {
 
     if (room.phase === 'finished') {
       const myRank = room.players.findIndex((p) => p.id === me.id) + 1;
+      const myAwards = (room.finalStats?.awards || []).filter((a) => a.player === me.name);
       $('mobFinalSummary').innerHTML = `
+        <div style="width:76px;height:76px;margin:0 auto 8px">${buildMiniCharacterSvg(me.color, myRank, me.avatar)}</div>
         <p>Has terminado en la posición <strong>#${myRank}</strong> con <strong>${me.score} puntos</strong>.</p>
-        ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong></p>` : ''}
+        ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong> · Tiempo medio: <strong>${me.avgResponseSec ?? '—'}s</strong></p>` : ''}
+        ${myAwards.length ? `<p>Premios: <strong>${myAwards.map((a) => escapeHtml(a.title)).join(', ')}</strong></p>` : ''}
       `;
       $('btnMobPlayAgain').classList.toggle('hidden', !me.isController);
     }
@@ -1262,8 +1747,34 @@ function io() {
 
   // --- EVENTOS SOCKET.IO ---
   socket.on('room:state', (roomState) => {
+    const prevPhase = state.lastPhase;
+    const prevGuessed = state.lastGuessedCount;
+    const nextGuessed = (roomState.players || []).filter((p) => p.hasGuessed).length;
+
     state.room = roomState;
+    state.lastPhase = roomState.phase;
+    state.lastGuessedCount = nextGuessed;
+
+    if (state.role === 'tv') {
+      if (roomState.phase === 'guessing' && prevPhase === 'guessing' && nextGuessed > prevGuessed) {
+        playSoundCue('guess');
+      } else if (roomState.phase === 'reveal' && prevPhase !== 'reveal') {
+        playSoundCue('reveal');
+      } else if (roomState.phase === 'finished' && prevPhase !== 'finished') {
+        playSoundCue('podium');
+      }
+    }
     renderRoom();
+  });
+
+  socket.on('room:reaction', ({ name, color, text }) => {
+    if (state.role !== 'tv') return;
+    const feed = $('tvReactionsFeed');
+    const el = document.createElement('div');
+    el.className = 'reaction-bubble';
+    el.innerHTML = `<span class="player-dot" style="background:${color}"></span><span><strong>${escapeHtml(name)}:</strong> ${escapeHtml(text)}</span>`;
+    feed.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
   });
 
   socket.on('connect', () => {
@@ -1299,6 +1810,13 @@ function io() {
     const match = window.location.pathname.match(/^\/join\/([A-Za-z0-9]{4})$/);
     const savedName = localStorage.getItem('pj_last_name');
     if (savedName) $('inputJoinName').value = savedName;
+    const savedAvatar = localStorage.getItem('pj_last_avatar');
+    if (savedAvatar) {
+      state.selectedAvatar = savedAvatar;
+      [...$('avatarPicker').querySelectorAll('[data-avatar]')].forEach((b) =>
+        b.classList.toggle('active', b.dataset.avatar === savedAvatar)
+      );
+    }
     if (match) {
       $('inputJoinCode').value = match[1].toUpperCase();
       $('inputJoinName').focus();

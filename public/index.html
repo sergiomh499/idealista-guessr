@@ -38,6 +38,9 @@
         <button type="button" class="btn btn-lime btn-sm" id="btnOpenCatastro">
           Dirección / Catastro
         </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenLeaderboard">
+          Palmarés
+        </button>
         <button type="button" class="btn btn-ghost btn-sm" id="btnOpenImport">
           Importar Idealista
         </button>
@@ -109,6 +112,17 @@
                 autocomplete="given-name"
                 required
               />
+            </div>
+            <div class="field-row">
+              <label>Accesorio de tu personaje</label>
+              <div class="avatar-picker" id="avatarPicker">
+                <button type="button" class="avatar-opt active" data-avatar="none">Clásico</button>
+                <button type="button" class="avatar-opt" data-avatar="casco">Casco obra</button>
+                <button type="button" class="avatar-opt" data-avatar="gafas">Gafas sol</button>
+                <button type="button" class="avatar-opt" data-avatar="chistera">Chistera</button>
+                <button type="button" class="avatar-opt" data-avatar="boina">Boina</button>
+                <button type="button" class="avatar-opt" data-avatar="gorra">Gorra</button>
+              </div>
             </div>
             <button type="submit" class="btn btn-lime btn-lg">
               Entrar a la sala
@@ -188,16 +202,29 @@
                 <option value="no_overbid">El Precio Justo (sin pasarse)</option>
               </select>
             </div>
-            <div class="rules-checks">
-              <label class="checkbox-inline" for="tvSpeedBonus">
-                <input id="tvSpeedBonus" type="checkbox" checked />
-                <span><strong>Bonus velocidad</strong> (+100 pts)</span>
-              </label>
-              <label class="checkbox-inline" for="tvFinalDouble">
-                <input id="tvFinalDouble" type="checkbox" checked />
-                <span><strong>Ronda Final x2</strong> (doble puntuación)</span>
-              </label>
+            <div class="field-row">
+              <label for="tvSelectPropFilter">Tipo de vivienda</label>
+              <select id="tvSelectPropFilter">
+                <option value="all">Todas (pisos y casas)</option>
+                <option value="flats">Solo pisos / áticos</option>
+                <option value="houses">Solo casas / chalets</option>
+              </select>
             </div>
+          </div>
+
+          <div class="rules-checks-inline">
+            <label class="checkbox-inline" for="tvSpeedBonus">
+              <input id="tvSpeedBonus" type="checkbox" checked />
+              <span><strong>Bonus velocidad</strong> (+100 pts)</span>
+            </label>
+            <label class="checkbox-inline" for="tvFinalDouble">
+              <input id="tvFinalDouble" type="checkbox" checked />
+              <span><strong>Ronda Final x2</strong></span>
+            </label>
+            <label class="checkbox-inline" for="tvExcludeAlerts">
+              <input id="tvExcludeAlerts" type="checkbox" />
+              <span><strong>Excluir okupados / nuda propiedad</strong></span>
+            </label>
           </div>
 
           <div class="tv-lobby-cta">
@@ -418,6 +445,14 @@
               <option value="no_overbid">Sin pasarse (0 si te pasas)</option>
             </select>
           </div>
+          <div class="field-row">
+            <label for="mobSelectPropFilter">Tipo de vivienda</label>
+            <select id="mobSelectPropFilter">
+              <option value="all">Todas (pisos y casas)</option>
+              <option value="flats">Solo pisos / áticos</option>
+              <option value="houses">Solo casas / chalets</option>
+            </select>
+          </div>
           <label class="checkbox-inline" for="mobSpeedBonus">
             <input id="mobSpeedBonus" type="checkbox" checked />
             <span>Bonus velocidad (+pts al más rápido)</span>
@@ -425,6 +460,10 @@
           <label class="checkbox-inline" for="mobFinalDouble">
             <input id="mobFinalDouble" type="checkbox" checked />
             <span>Ronda Final x2</span>
+          </label>
+          <label class="checkbox-inline" for="mobExcludeAlerts">
+            <input id="mobExcludeAlerts" type="checkbox" />
+            <span>Excluir okupados / nuda propiedad</span>
           </label>
           <button type="button" class="btn btn-primary btn-lg" id="btnMobStartGame">
             Empezar partida en TV
@@ -562,6 +601,21 @@
       </section>
     </main>
   </div>
+
+  <!-- MODAL: PALMARÉS HISTÓRICO DEL GRUPO -->
+  <dialog id="modalLeaderboard" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Palmarés histórico del grupo</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalLeaderboard">Cerrar</button>
+      </div>
+      <p class="modal-intro" id="leaderboardSubtitle">Cargando historial...</p>
+      <div id="leaderboardList" class="saved-list"></div>
+      <div style="display:flex;justify-content:flex-end">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnResetLeaderboard">Reiniciar historial</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- MODAL: DIRECCIÓN / REFERENCIA CATASTRAL + TASACIÓN AVM -->
   <dialog id="modalCatastro" class="modal">
