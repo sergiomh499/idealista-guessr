@@ -1,0 +1,1260 @@
+(() => {
+  const socket = io();
+
+  const state = {
+    role: null, // 'tv' | 'mobile'
+    roomCode: null,
+    playerId: null,
+    room: null,
+    cities: [],
+    networkInfo: null,
+    selectedQrBaseUrl: null,
+    timerInterval: null,
+    lastRoundKey: null,
+    currentGuessValue: 250000,
+    mobLocalPhotoIdx: 0,
+    tvMap: null,
+    tvMapLayer: null,
+    tvMapKey: null,
+    mobMap: null,
+    mobMapLayer: null,
+    mobMapKey: null,
+    lastCatastroData: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg, duration = 3500) {
+    const el = $('toastBanner');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.add('hidden'), duration);
+  }
+
+  function formatEuro(amount, operation = 'sale') {
+    if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '—';
+    const formatted = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 }).format(Math.round(amount));
+    return operation === 'rent' ? `${formatted} €/mes` : `${formatted} €`;
+  }
+
+  function fallbackPhotoSvg(title = 'Vivienda') {
+    const safe = String(title).replace(/[<>&"]/g, '');
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><rect width="800" height="500" fill="#EAEAE2"/><text x="400" y="250" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#555B63">${safe}</text></svg>`
+    )}`;
+  }
+
+  function setImgWithFallback(imgEl, url, title) {
+    imgEl.onerror = () => {
+      imgEl.onerror = null;
+      imgEl.src = fallbackPhotoSvg(title);
+    };
+    imgEl.src = url || fallbackPhotoSvg(title);
+  }
+
+  // --- CARGA INICIAL DE UBICACIONES Y RED ---
+  async function loadInitialData() {
+    try {
+      const [locRes, netRes] = await Promise.all([
+        fetch('/api/locations').then((r) => r.json()),
+        fetch('/api/network-info').then((r) => r.json())
+      ]);
+      state.cities = locRes.cities || [];
+      state.networkInfo = netRes;
+
+      populateCitySelect($('tvSelectCity'));
+      populateCitySelect($('mobSelectCity'));
+      populateCitySelect($('manCity'));
+      populateMunicipalitySelect($('tvSelectMunicipality'), state.cities[0]?.id, true);
+      populateMunicipalitySelect($('mobSelectMunicipality'), state.cities[0]?.id, true);
+      populateMunicipalitySelect($('manMuni'), state.cities[0]?.id, false);
+
+      setupNetworkSelectors(netRes);
+      updateCustomListingsBadge(netRes.customListingsCount || 0);
+
+      // Enlace bookmarklet
+      if (netRes.bookmarklet) {
+        $('bookmarkletLink').setAttribute('href', netRes.bookmarklet);
+      }
+      $('officialApiNote').textContent = netRes.hasOfficialIdealistaApi
+        ? 'API oficial de Idealista detectada y activa en este servidor.'
+        : 'Opcional: si dispones de claves de developers.idealista.com, añádelas en .env (IDEALISTA_API_KEY e IDEALISTA_API_SECRET).';
+    } catch (err) {
+      showToast('Error conectando con el servidor: ' + err.message);
+    }
+  }
+
+  function populateCitySelect(selectEl) {
+    selectEl.innerHTML = state.cities
+      .map((c) => `<option value="${c.id}">${c.name}</option>`)
+      .join('');
+  }
+
+  function populateMunicipalitySelect(selectEl, cityId, includeAll = true) {
+    const city = state.cities.find((c) => c.id === cityId) || state.cities[0];
+    if (!city) return;
+    const allOpt = includeAll ? `<option value="all">Todos los municipios de ${city.name}</option>` : '';
+    selectEl.innerHTML =
+      allOpt +
+      city.municipalities
+        .map((m) => `<option value="${m.id}">${m.name}</option>`)
+        .join('');
+  }
+
+  function setupNetworkSelectors(net) {
+    const options = [];
+    const seen = new Set();
+    const addOpt = (url, label) => {
+      if (!url || seen.has(url)) return;
+      seen.add(url);
+      options.push({ url, label });
+    };
+
+    addOpt(net.currentUrl, `URL actual (${net.currentUrl})`);
+    addOpt(net.tailscaleFunnelUrl, `Tailscale Funnel público (${net.tailscaleFunnelUrl})`);
+    addOpt(net.tailscaleUrl, `Tailscale IP (${net.tailscaleUrl})`);
+    addOpt(net.tailscaleDnsUrl, `Tailscale MagicDNS (${net.tailscaleDnsUrl})`);
+    addOpt(net.lanUrl, `Wi-Fi local (${net.lanUrl})`);
+
+    const sel = $('selectQrBaseUrl');
+    sel.innerHTML = options.map((o) => `<option value="${o.url}">${o.label}</option>`).join('');
+    state.selectedQrBaseUrl = options[0]?.url || window.location.origin;
+
+    $('helpTailscaleUrl').textContent = net.tailscaleUrl || net.currentUrl;
+    $('helpFunnelUrl').textContent = net.tailscaleFunnelUrl || 'https://<tu-equipo>.ts.net';
+  }
+
+  function updateCustomListingsBadge(count) {
+    $('tvCustomCountBadge').textContent =
+      count > 0
+        ? `Fotocasa en vivo + ${count} de Idealista`
+        : 'Anuncios reales en vivo (Fotocasa)';
+    $('savedCountTab').textContent = String(count);
+  }
+
+  async function refreshQrCode() {
+    if (!state.roomCode) return;
+    const base = (state.selectedQrBaseUrl || window.location.origin).replace(/\/$/, '');
+    const joinUrl = `${base}/join/${state.roomCode}`;
+    $('tvJoinUrlText').textContent = joinUrl;
+    try {
+      const res = await fetch(`/api/qr?url=${encodeURIComponent(joinUrl)}`).then((r) => r.json());
+      if (res.dataUrl) $('tvQrImage').src = res.dataUrl;
+    } catch {
+      // Silencioso
+    }
+  }
+
+  // --- NAVEGACIÓN DE VISTAS ---
+  function switchView(role) {
+    state.role = role;
+    $('viewLanding').classList.toggle('hidden', role !== null);
+    $('viewTV').classList.toggle('hidden', role !== 'tv');
+    $('viewMobile').classList.toggle('hidden', role !== 'mobile');
+    $('btnFullscreen').classList.toggle('hidden', role !== 'tv');
+    $('topRoomBadge').classList.toggle('hidden', !state.roomCode);
+    if (state.roomCode) $('topRoomCode').textContent = state.roomCode;
+  }
+
+  // --- CREAR SALA TV ---
+  $('btnCreateRoom').addEventListener('click', () => {
+    const initialSettings = {
+      cityId: $('tvSelectCity').value || 'madrid',
+      municipalityId: $('tvSelectMunicipality').value || 'madrid-capital',
+      operation: 'sale',
+      roundsCount: 5,
+      timerSeconds: 60
+    };
+    socket.emit('room:create', initialSettings, (res) => {
+      if (!res || !res.ok) {
+        showToast('No se pudo crear la sala.');
+        return;
+      }
+      state.roomCode = res.state.code;
+      state.room = res.state;
+      switchView('tv');
+      refreshQrCode();
+      renderRoom();
+    });
+  });
+
+  // --- UNIRSE DESDE MÓVIL ---
+  $('formJoinLanding').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const code = $('inputJoinCode').value.trim().toUpperCase();
+    const name = $('inputJoinName').value.trim();
+    if (code.length !== 4) {
+      showToast('El código de sala debe tener 4 letras o números.');
+      return;
+    }
+    const savedPlayerId = localStorage.getItem(`pj_player_${code}`) || null;
+    socket.emit('room:join', { code, name, playerId: savedPlayerId }, (res) => {
+      if (!res || res.error) {
+        showToast(res?.error || 'No se pudo unir a la sala.');
+        return;
+      }
+      state.roomCode = res.state.code;
+      state.playerId = res.playerId;
+      state.room = res.state;
+      localStorage.setItem(`pj_player_${state.roomCode}`, state.playerId);
+      localStorage.setItem('pj_last_name', name);
+      switchView('mobile');
+      renderRoom();
+    });
+  });
+
+  // --- CONTROLES DE CONFIGURACIÓN TV ---
+  $('tvSelectCity').addEventListener('change', (e) => {
+    const cityId = e.target.value;
+    populateMunicipalitySelect($('tvSelectMunicipality'), cityId, true);
+    const city = state.cities.find((c) => c.id === cityId);
+    const firstMuni = city?.municipalities[0]?.id || 'all';
+    $('tvSelectMunicipality').value = firstMuni;
+    emitSettings({ cityId, municipalityId: firstMuni });
+  });
+
+  $('tvSelectMunicipality').addEventListener('change', (e) => {
+    emitSettings({ municipalityId: e.target.value });
+  });
+
+  $('tvOpGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-op]');
+    if (!btn) return;
+    emitSettings({ operation: btn.dataset.op });
+  });
+
+  $('tvSelectRounds').addEventListener('change', (e) => {
+    emitSettings({ roundsCount: Number(e.target.value) });
+  });
+
+  $('tvSelectTimer').addEventListener('change', (e) => {
+    emitSettings({ timerSeconds: Number(e.target.value) });
+  });
+
+  $('selectQrBaseUrl').addEventListener('change', (e) => {
+    state.selectedQrBaseUrl = e.target.value;
+    refreshQrCode();
+  });
+
+  $('btnCopyJoinUrl').addEventListener('click', async () => {
+    const text = $('tvJoinUrlText').textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Enlace de la sala copiado.');
+    } catch {
+      showToast(text);
+    }
+  });
+
+  // --- CONTROLES REMOTOS DESDE MÓVIL HOST ---
+  $('mobSelectCity').addEventListener('change', (e) => {
+    const cityId = e.target.value;
+    populateMunicipalitySelect($('mobSelectMunicipality'), cityId, true);
+    const city = state.cities.find((c) => c.id === cityId);
+    const firstMuni = city?.municipalities[0]?.id || 'all';
+    $('mobSelectMunicipality').value = firstMuni;
+    emitSettings({ cityId, municipalityId: firstMuni });
+  });
+
+  $('mobSelectMunicipality').addEventListener('change', (e) => {
+    emitSettings({ municipalityId: e.target.value });
+  });
+
+  $('mobSelectOp').addEventListener('change', (e) => {
+    emitSettings({ operation: e.target.value });
+  });
+
+  $('mobSelectRounds').addEventListener('change', (e) => {
+    emitSettings({ roundsCount: Number(e.target.value) });
+  });
+
+  function emitSettings(settings) {
+    if (!state.roomCode) return;
+    socket.emit('room:settings', { code: state.roomCode, settings });
+  }
+
+  // --- ACCIONES DE PARTIDA ---
+  function startGame() {
+    const tvBtn = $('btnTvStartGame');
+    const mobBtn = $('btnMobStartGame');
+    tvBtn.disabled = true;
+    mobBtn.disabled = true;
+    tvBtn.textContent = 'Cargando pisos reales...';
+    mobBtn.textContent = 'Cargando pisos reales...';
+    socket.emit('game:start', { code: state.roomCode }, (res) => {
+      tvBtn.textContent = 'Empezar partida';
+      mobBtn.textContent = 'Empezar partida en TV';
+      mobBtn.disabled = false;
+      if (res && res.error) {
+        tvBtn.disabled = false;
+        showToast(res.error);
+      }
+    });
+  }
+
+  $('btnTvStartGame').addEventListener('click', startGame);
+  $('btnMobStartGame').addEventListener('click', startGame);
+  $('btnTvRevealNow').addEventListener('click', () => socket.emit('game:reveal', { code: state.roomCode }));
+  $('btnMobRevealNow').addEventListener('click', () => socket.emit('game:reveal', { code: state.roomCode }));
+  $('btnTvNextRound').addEventListener('click', () => socket.emit('game:next', { code: state.roomCode }));
+  $('btnMobNextRound').addEventListener('click', () => socket.emit('game:next', { code: state.roomCode }));
+  $('btnTvPlayAgain').addEventListener('click', () => socket.emit('game:lobby', { code: state.roomCode }));
+  $('btnMobPlayAgain').addEventListener('click', () => socket.emit('game:lobby', { code: state.roomCode }));
+
+  function stepPhoto(delta) {
+    if (!state.room || !state.room.currentListing) return;
+    socket.emit('game:photo', {
+      code: state.roomCode,
+      index: (state.room.activePhotoIndex || 0) + delta
+    });
+  }
+
+  $('btnTvPrevPhoto').addEventListener('click', () => stepPhoto(-1));
+  $('btnTvNextPhoto').addEventListener('click', () => stepPhoto(1));
+  $('btnMobPrevPhoto').addEventListener('click', () => stepPhoto(-1));
+  $('btnMobNextPhoto').addEventListener('click', () => stepPhoto(1));
+
+  // --- CONTROLES DE APUESTA MÓVIL ---
+  function configureMobileBetControls(room) {
+    const isRent = room.settings.operation === 'rent';
+    const slider = $('mobPriceSlider');
+    const input = $('mobPriceInput');
+    const stepsWrap = $('mobQuickSteps');
+
+    if (isRent) {
+      slider.min = 400;
+      slider.max = 6000;
+      slider.step = 25;
+      input.step = 25;
+      state.currentGuessValue = 1300;
+      $('mobBetLabel').textContent = '¿Cuánto cuesta al mes este alquiler?';
+      stepsWrap.innerHTML = `
+        <button type="button" class="step-btn" data-delta="-250">-250 €</button>
+        <button type="button" class="step-btn" data-delta="-50">-50 €</button>
+        <button type="button" class="step-btn" data-delta="50">+50 €</button>
+        <button type="button" class="step-btn" data-delta="250">+250 €</button>
+      `;
+    } else {
+      slider.min = 60000;
+      slider.max = 1800000;
+      slider.step = 5000;
+      input.step = 1000;
+      state.currentGuessValue = 300000;
+      $('mobBetLabel').textContent = '¿Cuál es el precio de venta?';
+      stepsWrap.innerHTML = `
+        <button type="button" class="step-btn" data-delta="-50000">-50k</button>
+        <button type="button" class="step-btn" data-delta="-10000">-10k</button>
+        <button type="button" class="step-btn" data-delta="10000">+10k</button>
+        <button type="button" class="step-btn" data-delta="50000">+50k</button>
+      `;
+    }
+    syncBetInputs(state.currentGuessValue, room.settings.operation);
+  }
+
+  function updateLeafletMap(prefix, lat, lng, label) {
+    if (typeof window.L === 'undefined') return;
+    const mapKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const mapProp = `${prefix}Map`;
+    const layerProp = `${prefix}MapLayer`;
+    const keyProp = `${prefix}MapKey`;
+    const elId = prefix === 'tv' ? 'tvMap' : 'mobMap';
+    const el = $(elId);
+    if (!el) return;
+
+    if (!state[mapProp]) {
+      const m = window.L.map(el, { zoomControl: true, attributionControl: false }).setView([lat, lng], 14);
+      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 18
+      }).addTo(m);
+      state[mapProp] = m;
+      state[layerProp] = window.L.layerGroup().addTo(m);
+    }
+
+    if (state[keyProp] !== mapKey) {
+      state[keyProp] = mapKey;
+      state[layerProp].clearLayers();
+      window.L.circle([lat, lng], {
+        radius: 260,
+        color: '#B62682',
+        weight: 2,
+        fillColor: '#B62682',
+        fillOpacity: 0.18
+      }).addTo(state[layerProp]);
+      window.L.circleMarker([lat, lng], {
+        radius: 7,
+        color: '#FFFFFF',
+        weight: 2,
+        fillColor: '#B62682',
+        fillOpacity: 1
+      })
+        .bindPopup(escapeHtml(label || 'Zona del inmueble'))
+        .addTo(state[layerProp]);
+      state[mapProp].setView([lat, lng], 14);
+    }
+
+    setTimeout(() => state[mapProp]?.invalidateSize(), 120);
+  }
+
+  function updateCalculatorFromTotal(totalPrice) {
+    const item = state.room?.currentListing;
+    const op = state.room?.settings.operation || 'sale';
+    const m2 = Math.max(1, Number(item?.m2) || 80);
+    const perM2 = op === 'rent' ? Number((totalPrice / m2).toFixed(1)) : Math.round(totalPrice / m2);
+
+    $('mobCalcSurface').textContent = `${m2} m²`;
+    $('mobCalcUnit').textContent = op === 'rent' ? '€/m²·m' : '€/m²';
+    $('btnCalcMinus').textContent = op === 'rent' ? '-2' : '-200';
+    $('btnCalcPlus').textContent = op === 'rent' ? '+2' : '+200';
+
+    const perM2Input = $('mobPricePerM2Input');
+    if (document.activeElement !== perM2Input) {
+      perM2Input.value = perM2;
+    }
+
+    const perM2Fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: op === 'rent' ? 1 : 0 }).format(perM2);
+    $('mobCalcFormula').textContent = `${m2} m² × ${perM2Fmt} ${op === 'rent' ? '€/m²' : '€/m²'} = ${formatEuro(totalPrice, op)}`;
+  }
+
+  function syncBetInputs(val, operation) {
+    const clean = Math.max(operation === 'rent' ? 200 : 20000, Math.round(Number(val) || 0));
+    state.currentGuessValue = clean;
+    $('mobPriceInput').value = clean;
+    const slider = $('mobPriceSlider');
+    slider.value = Math.min(Number(slider.max), Math.max(Number(slider.min), clean));
+    $('mobBetFormatted').textContent = formatEuro(clean, operation);
+    updateCalculatorFromTotal(clean);
+  }
+
+  $('mobPriceSlider').addEventListener('input', (e) => {
+    syncBetInputs(e.target.value, state.room?.settings.operation || 'sale');
+  });
+
+  $('mobPriceInput').addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v) && v >= 0) {
+      state.currentGuessValue = v;
+      $('mobBetFormatted').textContent = formatEuro(v, state.room?.settings.operation || 'sale');
+      updateCalculatorFromTotal(v);
+    }
+  });
+
+  $('mobPricePerM2Input').addEventListener('input', (e) => {
+    const perM2 = Number(e.target.value);
+    const item = state.room?.currentListing;
+    const op = state.room?.settings.operation || 'sale';
+    const m2 = Math.max(1, Number(item?.m2) || 80);
+    if (Number.isFinite(perM2) && perM2 > 0) {
+      const total = Math.round(perM2 * m2);
+      state.currentGuessValue = total;
+      $('mobPriceInput').value = total;
+      const slider = $('mobPriceSlider');
+      slider.value = Math.min(Number(slider.max), Math.max(Number(slider.min), total));
+      $('mobBetFormatted').textContent = formatEuro(total, op);
+      const perM2Fmt = new Intl.NumberFormat('es-ES', { maximumFractionDigits: op === 'rent' ? 1 : 0 }).format(perM2);
+      $('mobCalcFormula').textContent = `${m2} m² × ${perM2Fmt} €/m² = ${formatEuro(total, op)}`;
+    }
+  });
+
+  function stepPricePerM2(sign) {
+    const item = state.room?.currentListing;
+    const op = state.room?.settings.operation || 'sale';
+    const m2 = Math.max(1, Number(item?.m2) || 80);
+    const delta = op === 'rent' ? 2 * sign : 200 * sign;
+    const currentPerM2 = Number($('mobPricePerM2Input').value) || state.currentGuessValue / m2;
+    const nextPerM2 = Math.max(op === 'rent' ? 2 : 200, currentPerM2 + delta);
+    syncBetInputs(Math.round(nextPerM2 * m2), op);
+  }
+
+  $('btnCalcMinus').addEventListener('click', () => stepPricePerM2(-1));
+  $('btnCalcPlus').addEventListener('click', () => stepPricePerM2(1));
+
+  // Pestañas Fotos y detalles / Mapa en móvil
+  $('mobPropTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mob-tab]');
+    if (!btn) return;
+    const tab = btn.dataset.mobTab;
+    [...$('mobPropTabs').querySelectorAll('[data-mob-tab]')].forEach((b) =>
+      b.classList.toggle('active', b.dataset.mobTab === tab)
+    );
+    $('mobTabDetails').classList.toggle('hidden', tab !== 'details');
+    $('mobTabMap').classList.toggle('hidden', tab !== 'map');
+    if (tab === 'map' && state.room?.currentListing) {
+      const it = state.room.currentListing;
+      updateLeafletMap('mob', Number(it.lat) || 40.4168, Number(it.lng) || -3.7038, it.ubication || it.title);
+    }
+  });
+
+  // Galería local independiente en el móvil del jugador
+  function stepMobLocalPhoto(delta) {
+    const photos = state.room?.currentListing?.photos || [];
+    if (!photos.length) return;
+    state.mobLocalPhotoIdx = ((state.mobLocalPhotoIdx + delta) % photos.length + photos.length) % photos.length;
+    setImgWithFallback($('mobMainPhoto'), photos[state.mobLocalPhotoIdx], state.room.currentListing.title);
+    $('mobPhotoCounter').textContent = `${state.mobLocalPhotoIdx + 1} / ${photos.length}`;
+  }
+
+  $('btnMobLocalPrevPhoto').addEventListener('click', () => stepMobLocalPhoto(-1));
+  $('btnMobLocalNextPhoto').addEventListener('click', () => stepMobLocalPhoto(1));
+
+  $('mobQuickSteps').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-delta]');
+    if (!btn) return;
+    const delta = Number(btn.dataset.delta);
+    syncBetInputs(state.currentGuessValue + delta, state.room?.settings.operation || 'sale');
+  });
+
+  $('btnMobSubmitGuess').addEventListener('click', () => {
+    const amount = Number($('mobPriceInput').value || state.currentGuessValue);
+    socket.emit('game:guess', { code: state.roomCode, playerId: state.playerId, amount }, (res) => {
+      if (res && res.error) {
+        showToast(res.error);
+        return;
+      }
+      $('mobLockedAmount').textContent = formatEuro(amount, state.room?.settings.operation || 'sale');
+    });
+  });
+
+  // --- TEMPORIZADOR SINCRONIZADO ---
+  function updateTimerDisplay() {
+    clearInterval(state.timerInterval);
+    const room = state.room;
+    const tvPill = $('tvTimerPill');
+    const mobPill = $('mobTimerPill');
+
+    if (!room || room.phase !== 'guessing' || !room.roundEndsAt) {
+      tvPill.textContent = 'Sin límite';
+      mobPill.textContent = '∞';
+      tvPill.classList.remove('urgent');
+      mobPill.classList.remove('urgent');
+      return;
+    }
+
+    const offset = (room.serverNow || Date.now()) - Date.now();
+    const tick = () => {
+      const remainingMs = room.roundEndsAt - (Date.now() + offset);
+      const secs = Math.max(0, Math.ceil(remainingMs / 1000));
+      tvPill.textContent = `${secs}s`;
+      mobPill.textContent = `${secs}s`;
+      tvPill.classList.toggle('urgent', secs <= 7);
+      mobPill.classList.toggle('urgent', secs <= 7);
+    };
+    tick();
+    state.timerInterval = setInterval(tick, 250);
+  }
+
+  // --- RENDER PRINCIPAL ---
+  function renderRoom() {
+    const room = state.room;
+    if (!room) return;
+
+    $('topRoomCode').textContent = room.code;
+    $('topRoomBadge').classList.remove('hidden');
+
+    updateTimerDisplay();
+
+    if (state.role === 'tv') {
+      renderTV(room);
+    } else if (state.role === 'mobile') {
+      renderMobile(room);
+    }
+  }
+
+  function renderTV(room) {
+    $('tvLobby').classList.toggle('hidden', room.phase !== 'lobby');
+    $('tvGuessing').classList.toggle('hidden', room.phase !== 'guessing');
+    $('tvReveal').classList.toggle('hidden', room.phase !== 'reveal');
+    $('tvFinished').classList.toggle('hidden', room.phase !== 'finished');
+
+    if (room.phase === 'lobby') {
+      $('tvBigRoomCode').textContent = room.code;
+      $('tvSelectCity').value = room.settings.cityId;
+      populateMunicipalitySelect($('tvSelectMunicipality'), room.settings.cityId, true);
+      $('tvSelectMunicipality').value = room.settings.municipalityId;
+      $('tvSelectRounds').value = String(room.settings.roundsCount);
+      $('tvSelectTimer').value = String(room.settings.timerSeconds);
+
+      [...$('tvOpGroup').querySelectorAll('[data-op]')].forEach((b) => {
+        b.classList.toggle('active', b.dataset.op === room.settings.operation);
+      });
+
+      const opText = room.settings.operation === 'rent' ? 'Alquiler (€/mes)' : 'Compra';
+      $('tvZoneSummary').innerHTML = `Jugando en <strong>${room.settings.cityName} · ${room.settings.municipalityName}</strong> (${opText})`;
+
+      $('tvPlayersCounter').textContent = `${room.players.length} / ${room.maxPlayers} jugadores`;
+      $('btnTvStartGame').disabled = room.players.length === 0;
+      $('tvStartHint').textContent =
+        room.players.length === 0
+          ? 'Se necesita al menos 1 jugador conectado desde su móvil (máximo 6).'
+          : 'Todo listo. Pulsa para lanzar el primer piso.';
+
+      // 6 huecos
+      const slotsHtml = [];
+      for (let i = 0; i < room.maxPlayers; i++) {
+        const p = room.players[i];
+        if (p) {
+          slotsHtml.push(`
+            <div class="player-slot">
+              <div class="slot-identity">
+                <span class="player-dot" style="background:${p.color}"></span>
+                <span class="slot-name">${escapeHtml(p.name)}</span>
+                ${p.isController ? '<span class="controller-tag">Control</span>' : ''}
+              </div>
+              <button type="button" class="slot-kick" data-kick="${p.id}" title="Expulsar">&times;</button>
+            </div>
+          `);
+        } else {
+          slotsHtml.push(`<div class="player-slot empty">Hueco ${i + 1} disponible</div>`);
+        }
+      }
+      $('tvPlayerSlots').innerHTML = slotsHtml.join('');
+    }
+
+    if (room.phase === 'guessing' && room.currentListing) {
+      const item = room.currentListing;
+      const opText = item.operation === 'rent' ? 'Alquiler' : 'Compra';
+      $('tvRoundBadge').textContent = `Ronda ${room.roundNumber} / ${room.totalRounds}`;
+      $('tvRoundZone').textContent = `${item.cityName || room.settings.cityName} · ${item.municipalityName}`;
+      $('tvSourceBadge').textContent = item.sourceLabel || 'Mercado España';
+      $('tvSourceBadge').classList.toggle('real', item.source !== 'mercado-es');
+
+      const photos = item.photos && item.photos.length ? item.photos : [fallbackPhotoSvg(item.title)];
+      const idx = Math.min(room.activePhotoIndex || 0, photos.length - 1);
+      setImgWithFallback($('tvMainPhoto'), photos[idx], item.title);
+      $('tvPhotoCounter').textContent = `${idx + 1} / ${photos.length}`;
+
+      $('tvPhotoThumbs').innerHTML = photos
+        .map(
+          (src, i) => `
+          <button type="button" class="gallery-thumb ${i === idx ? 'active' : ''}" data-photo-idx="${i}">
+            <img src="${src}" alt="Miniatura ${i + 1}" />
+          </button>`
+        )
+        .join('');
+
+      $('tvListingTitle').textContent = item.title;
+      $('tvListingSubtitle').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName} · ${opText}`;
+      $('tvMapAddress').textContent = item.ubication || item.municipalityName;
+      updateLeafletMap('tv', Number(item.lat) || 40.4168, Number(item.lng) || -3.7038, item.ubication || item.title);
+      $('tvSpecsBar').innerHTML = `
+        <div class="spec-cell"><strong>${item.m2} m²</strong><span>Superficie</span></div>
+        <div class="spec-cell"><strong>${item.rooms === 0 ? 'Estudio' : item.rooms}</strong><span>Hab.</span></div>
+        <div class="spec-cell"><strong>${item.baths}</strong><span>Baños</span></div>
+        <div class="spec-cell"><strong>${escapeHtml(item.floor || 'Exterior')}</strong><span>Planta</span></div>
+      `;
+      $('tvFeaturesList').innerHTML = (item.features || [])
+        .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
+        .join('');
+      $('tvListingDesc').textContent = item.description || '';
+
+      $('tvLivePlayers').innerHTML = room.players
+        .map(
+          (p) => `
+          <div class="live-player-item ${p.hasGuessed ? 'done' : ''}">
+            <div class="slot-identity">
+              <span class="player-dot" style="background:${p.color}"></span>
+              <span class="slot-name">${escapeHtml(p.name)}</span>
+            </div>
+            <span class="live-status">${p.hasGuessed ? 'Listo' : 'Pensando...'}</span>
+          </div>`
+        )
+        .join('');
+    }
+
+    if (room.phase === 'reveal' && room.currentListing && room.lastRoundResults) {
+      const item = room.currentListing;
+      const res = room.lastRoundResults;
+      const op = item.operation;
+
+      setImgWithFallback($('tvRevealPhoto'), item.photos?.[0], item.title);
+      $('tvRevealLabel').textContent = op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta';
+      $('tvRevealPrice').textContent = formatEuro(res.realPrice, op);
+      $('tvRevealPerM2').textContent = op === 'rent' ? `${res.pricePerM2} €/m²·mes` : `${res.pricePerM2.toLocaleString('es-ES')} €/m²`;
+      $('tvRevealTitle').textContent = `${item.title} (${item.m2} m²)`;
+
+      const extLink = $('tvRevealExternalLink');
+      if (item.url) {
+        extLink.href = item.url;
+        extLink.textContent = item.url.includes('fotocasa.es')
+          ? 'Ver anuncio real en Fotocasa'
+          : item.url.includes('sedecatastro.gob.es')
+            ? 'Ver ficha en el Catastro Oficial'
+            : 'Ver anuncio real en Idealista';
+        extLink.classList.remove('hidden');
+      } else {
+        extLink.classList.add('hidden');
+      }
+
+      $('btnTvNextRound').textContent =
+        room.roundNumber >= room.totalRounds ? 'Ver podio final' : 'Siguiente piso';
+
+      renderPriceScale($('tvPriceScale'), res.realPrice, res.entries, op);
+
+      $('tvRoundResultsList').innerHTML = res.entries
+        .map((e) => {
+          const diffSign = e.diff > 0 ? '+' : '';
+          const diffText =
+            e.guess === null
+              ? 'No envió apuesta'
+              : `${diffSign}${e.errorPct}% · ${e.badge}${e.bonusPoints ? ' (+50 mejor)' : ''}`;
+          return `
+            <div class="result-row">
+              <div class="slot-identity">
+                <span class="player-dot" style="background:${e.color}"></span>
+                <div>
+                  <strong>${escapeHtml(e.name)}</strong>
+                  <span class="result-diff">${diffText}</span>
+                </div>
+              </div>
+              <div class="result-guess">${e.guess === null ? '—' : formatEuro(e.guess, op)}</div>
+              <div class="result-pts">+${e.roundPoints}</div>
+            </div>`;
+        })
+        .join('');
+
+      $('tvStandingsList').innerHTML = room.players
+        .map(
+          (p, i) => `
+          <li class="standing-row ${i === 0 ? 'top1' : ''}">
+            <div class="standing-left">
+              <span class="standing-rank">${i + 1}</span>
+              <span class="player-dot" style="background:${p.color}"></span>
+              <span>${escapeHtml(p.name)}</span>
+            </div>
+            <strong>${p.score} pts</strong>
+          </li>`
+        )
+        .join('');
+    }
+
+    if (room.phase === 'finished') {
+      $('tvFinishedZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName}`;
+      const top3 = room.players.slice(0, 3);
+      const order = top3.length === 3 ? [top3[1], top3[0], top3[2]] : top3;
+      $('tvPodiumGrid').innerHTML = order
+        .map((p) => {
+          const realPos = room.players.findIndex((x) => x.id === p.id) + 1;
+          return `
+            <div class="podium-place ${realPos === 1 ? 'first' : ''}">
+              <span>#${realPos}</span>
+              <strong>${escapeHtml(p.name)}</strong>
+              <div>${p.score} pts</div>
+              <small>${p.avgErrorPct !== null ? `Error medio ${p.avgErrorPct}%` : ''}</small>
+            </div>`;
+        })
+        .join('');
+
+      $('tvFinalList').innerHTML = room.players
+        .map(
+          (p, i) => `
+          <li class="standing-row ${i === 0 ? 'top1' : ''}">
+            <div class="standing-left">
+              <span class="standing-rank">${i + 1}</span>
+              <span class="player-dot" style="background:${p.color}"></span>
+              <span>${escapeHtml(p.name)}</span>
+            </div>
+            <span>${p.bestErrorPct !== null ? `Mejor: ${p.bestErrorPct}% error · ` : ''}<strong>${p.score} pts</strong></span>
+          </li>`
+        )
+        .join('');
+    }
+  }
+
+  function renderPriceScale(container, realPrice, entries, operation) {
+    const validGuesses = entries.filter((e) => e.guess !== null).map((e) => e.guess);
+    const allVals = [realPrice, ...validGuesses];
+    const min = Math.min(...allVals) * 0.9;
+    const max = Math.max(...allVals) * 1.1;
+    const span = Math.max(max - min, 1);
+    const pct = (v) => Math.max(2, Math.min(98, ((v - min) / span) * 100));
+
+    const pins = entries
+      .filter((e) => e.guess !== null)
+      .map(
+        (e) =>
+          `<div class="scale-player-pin" style="left:${pct(e.guess)}%;background:${e.color}" title="${escapeHtml(e.name)}: ${formatEuro(e.guess, operation)}"></div>`
+      )
+      .join('');
+
+    container.innerHTML = `
+      <div class="scale-track">
+        <div class="scale-real-pin" style="left:${pct(realPrice)}%">
+          <span>Real ${formatEuro(realPrice, operation)}</span>
+        </div>
+        ${pins}
+      </div>`;
+  }
+
+  function renderMobile(room) {
+    const me = room.players.find((p) => p.id === state.playerId);
+    if (!me) {
+      showToast('Has sido desconectado de la sala.');
+      switchView(null);
+      return;
+    }
+
+    $('mobPlayerDot').style.background = me.color;
+    $('mobPlayerName').textContent = me.name;
+    $('mobPlayerScore').textContent = String(me.score);
+    $('mobControllerTag').classList.toggle('hidden', !me.isController);
+
+    $('mobLobby').classList.toggle('hidden', room.phase !== 'lobby');
+    $('mobGuessing').classList.toggle('hidden', room.phase !== 'guessing');
+    $('mobReveal').classList.toggle('hidden', room.phase !== 'reveal');
+    $('mobFinished').classList.toggle('hidden', room.phase !== 'finished');
+
+    if (room.phase === 'lobby') {
+      const opText = room.settings.operation === 'rent' ? 'Alquiler' : 'Compra';
+      $('mobLobbyZone').textContent = `${room.settings.cityName} · ${room.settings.municipalityName} (${opText}, ${room.settings.roundsCount} rondas)`;
+      $('mobLobbyPlayers').innerHTML = room.players
+        .map(
+          (p) => `
+          <span class="mob-player-pill">
+            <span class="player-dot" style="background:${p.color}"></span>
+            ${escapeHtml(p.name)}
+          </span>`
+        )
+        .join('');
+
+      $('mobRemoteControls').classList.toggle('hidden', !me.isController);
+      $('mobWaitingHostMsg').classList.toggle('hidden', me.isController);
+      if (me.isController) {
+        $('mobSelectCity').value = room.settings.cityId;
+        populateMunicipalitySelect($('mobSelectMunicipality'), room.settings.cityId, true);
+        $('mobSelectMunicipality').value = room.settings.municipalityId;
+        $('mobSelectOp').value = room.settings.operation;
+        $('mobSelectRounds').value = String(room.settings.roundsCount);
+      }
+    }
+
+    if (room.phase === 'guessing' && room.currentListing) {
+      const item = room.currentListing;
+      const roundKey = `${room.code}-${room.roundNumber}-${item.id}`;
+      if (state.lastRoundKey !== roundKey) {
+        state.lastRoundKey = roundKey;
+        state.mobLocalPhotoIdx = 0;
+        configureMobileBetControls(room);
+        // Volver a la pestaña de fotos al empezar ronda nueva
+        [...$('mobPropTabs').querySelectorAll('[data-mob-tab]')].forEach((b) =>
+          b.classList.toggle('active', b.dataset.mobTab === 'details')
+        );
+        $('mobTabDetails').classList.remove('hidden');
+        $('mobTabMap').classList.add('hidden');
+      }
+
+      const photos = item.photos && item.photos.length ? item.photos : [fallbackPhotoSvg(item.title)];
+      const safeIdx = Math.min(state.mobLocalPhotoIdx, photos.length - 1);
+      setImgWithFallback($('mobMainPhoto'), photos[safeIdx], item.title);
+      $('mobPhotoCounter').textContent = `${safeIdx + 1} / ${photos.length}`;
+
+      $('mobRoundBadge').textContent = `Ronda ${room.roundNumber}/${room.totalRounds}`;
+      $('mobPropTitle').textContent = item.title;
+      $('mobPropUbication').textContent = `${item.ubication || item.neighborhood || item.municipalityName} · ${item.municipalityName}`;
+
+      $('mobSpecsBar').innerHTML = `
+        <div class="spec-cell"><strong>${item.m2} m²</strong><span>Superficie</span></div>
+        <div class="spec-cell"><strong>${item.rooms === 0 ? 'Estudio' : item.rooms}</strong><span>Hab.</span></div>
+        <div class="spec-cell"><strong>${item.baths}</strong><span>Baños</span></div>
+        <div class="spec-cell"><strong>${escapeHtml(item.floor || 'Exterior')}</strong><span>Planta</span></div>
+      `;
+      $('mobFeaturesList').innerHTML = (item.features || [])
+        .map((f) => `<span class="feature-chip">${escapeHtml(f)}</span>`)
+        .join('');
+      $('mobListingDesc').textContent = item.description || '';
+      $('mobMapCaption').textContent = `Zona aproximada: ${item.ubication || item.neighborhood || item.municipalityName}, ${item.municipalityName}`;
+      $('mobTvPhotoControls').classList.toggle('hidden', !me.isController);
+
+      if (!$('mobTabMap').classList.contains('hidden')) {
+        updateLeafletMap('mob', Number(item.lat) || 40.4168, Number(item.lng) || -3.7038, item.ubication || item.title);
+      }
+
+      $('mobGuessFormWrap').classList.toggle('hidden', me.hasGuessed);
+      $('mobGuessLockedWrap').classList.toggle('hidden', !me.hasGuessed);
+      $('btnMobRevealNow').classList.toggle('hidden', !me.isController);
+
+      const pending = room.players.filter((p) => !p.hasGuessed).length;
+      $('mobLockedStatus').textContent =
+        pending > 0 ? `Faltan ${pending} jugador(es) por enviar su apuesta...` : 'Revelando precio...';
+    }
+
+    if (room.phase === 'reveal' && room.lastRoundResults && room.currentListing) {
+      const op = room.currentListing.operation;
+      $('mobRevealRealPrice').textContent = formatEuro(room.lastRoundResults.realPrice, op);
+      const myEntry = room.lastRoundResults.entries.find((e) => e.playerId === me.id);
+      const myRank = room.players.findIndex((p) => p.id === me.id) + 1;
+
+      if (myEntry && myEntry.guess !== null) {
+        $('mobMyResultBox').innerHTML = `
+          <div>Tu apuesta: <strong>${formatEuro(myEntry.guess, op)}</strong></div>
+          <div>Desviación: <strong>${myEntry.errorPct}%</strong> (${myEntry.badge})</div>
+          <div>Puntos ganados: <strong>+${myEntry.roundPoints} pts</strong> · Vas <strong>#${myRank}</strong></div>
+        `;
+      } else {
+        $('mobMyResultBox').innerHTML = `<div>No llegaste a enviar apuesta en esta ronda. Vas <strong>#${myRank}</strong>.</div>`;
+      }
+
+      $('btnMobNextRound').classList.toggle('hidden', !me.isController);
+      $('btnMobNextRound').textContent =
+        room.roundNumber >= room.totalRounds ? 'Ver podio final en TV' : 'Siguiente piso en TV';
+      $('mobRevealWaitMsg').classList.toggle('hidden', me.isController);
+    }
+
+    if (room.phase === 'finished') {
+      const myRank = room.players.findIndex((p) => p.id === me.id) + 1;
+      $('mobFinalSummary').innerHTML = `
+        <p>Has terminado en la posición <strong>#${myRank}</strong> con <strong>${me.score} puntos</strong>.</p>
+        ${me.avgErrorPct !== null ? `<p>Error medio: <strong>${me.avgErrorPct}%</strong></p>` : ''}
+      `;
+      $('btnMobPlayAgain').classList.toggle('hidden', !me.isController);
+    }
+  }
+
+  // Delegación de eventos para expulsar y miniaturas TV
+  $('tvPlayerSlots').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-kick]');
+    if (!btn) return;
+    socket.emit('room:kick', { code: state.roomCode, playerId: btn.dataset.kick });
+  });
+
+  $('tvPhotoThumbs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-photo-idx]');
+    if (!btn) return;
+    socket.emit('game:photo', { code: state.roomCode, index: Number(btn.dataset.photoIdx) });
+  });
+
+  // --- MODAL DIRECCIÓN / CATASTRO + TASACIÓN AVM ---
+  $('btnOpenCatastro').addEventListener('click', () => {
+    $('modalCatastro').showModal();
+    $('btnCatPlayNow').disabled = !state.roomCode;
+    $('btnCatPlayNow').textContent = state.roomCode
+      ? 'Jugar esta vivienda ahora en la sala'
+      : 'Crea o únete a una sala para lanzarla ya';
+  });
+
+  function collectCatastroExtras() {
+    return {
+      condition: $('catCondition').value,
+      elevator: $('catExtElevator').checked ? true : undefined,
+      garage: $('catExtGarage').checked,
+      terrace: $('catExtTerrace').checked,
+      pool: $('catExtPool').checked
+    };
+  }
+
+  function renderCatastroResult(data) {
+    state.lastCatastroData = data;
+    $('catResultPanel').classList.remove('hidden');
+    $('catResAddress').textContent = data.address || data.municipalityName;
+    $('catResRC').textContent = data.refCat ? `RC: ${data.refCat}` : 'Sin RC';
+    $('catResSpecs').textContent = `${data.m2} m² · ${data.floor || 'Exterior'} · ${data.yearBuilt ? 'Año ' + data.yearBuilt : 'Año N/D'} · ${data.use || 'Residencial'}`;
+    $('catOverrideM2').value = data.m2 || 90;
+
+    // Selector de puertas/plantas si el edificio tiene división horizontal
+    if (Array.isArray(data.units) && data.units.length > 1) {
+      $('catUnitSelectWrap').classList.remove('hidden');
+      $('catUnitSelect').innerHTML = data.units
+        .map((u) => `<option value="${u.refCat}" ${u.refCat === data.refCat ? 'selected' : ''}>${escapeHtml(u.label)}</option>`)
+        .join('');
+    } else {
+      $('catUnitSelectWrap').classList.add('hidden');
+    }
+
+    const op = data.operation || 'sale';
+    $('catAvmPrice').textContent = formatEuro(data.estimatedPrice, op);
+    $('catAvmConfidence').textContent = `Fiabilidad ${data.confidenceScore || 75}%`;
+    $('catAvmRange').textContent = `Rango: ${formatEuro(data.minPrice, op)} - ${formatEuro(data.maxPrice, op)}`;
+    $('catAvmBreakdown').innerHTML = (data.breakdown || [])
+      .map((line) => `<li>${escapeHtml(line)}</li>`)
+      .join('');
+    $('catSecretComps').textContent = `${data.usedCompsCount || 0} testigos reales (${data.nearbyCount1km || 0} a <1 km) · Fiabilidad ${data.confidenceScore || 75}%`;
+
+    updateCatastroPriceVisibility();
+  }
+
+  function updateCatastroPriceVisibility() {
+    const hidden = $('catHidePrice').checked;
+    $('catValuationBox').classList.toggle('hidden', hidden);
+    $('catSecretNotice').classList.toggle('hidden', !hidden);
+  }
+
+  $('catHidePrice').addEventListener('change', updateCatastroPriceVisibility);
+
+  async function runCatastroLookup({ query, refCat, m2Override } = {}) {
+    const btn = $('btnCatLookup');
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Consultando Catastro...';
+    try {
+      const res = await fetch('/api/catastro/lookup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: query !== undefined ? query : $('catQueryInput').value.trim(),
+          refCat,
+          operation: $('catOperation').value,
+          m2Override,
+          extras: collectCatastroExtras()
+        })
+      }).then((r) => r.json());
+
+      if (!res.ok) {
+        showToast(res.error || 'No se pudo consultar el Catastro.');
+        return;
+      }
+      renderCatastroResult(res.data);
+    } catch (err) {
+      showToast('Error consultando Catastro: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+
+  $('formCatastroLookup').addEventListener('submit', (e) => {
+    e.preventDefault();
+    runCatastroLookup({});
+  });
+
+  $('catUnitSelect').addEventListener('change', (e) => {
+    runCatastroLookup({ query: '', refCat: e.target.value });
+  });
+
+  $('btnCatRecalc').addEventListener('click', () => {
+    if (!state.lastCatastroData) return;
+    runCatastroLookup({
+      query: state.lastCatastroData.refCat ? '' : $('catQueryInput').value.trim(),
+      refCat: state.lastCatastroData.refCat || undefined,
+      m2Override: Number($('catOverrideM2').value) || undefined
+    });
+  });
+
+  function buildCatastroOverrides() {
+    return {
+      operation: $('catOperation').value,
+      m2: Number($('catOverrideM2').value) || undefined,
+      customPrice: Number($('catCustomPrice').value) || undefined,
+      photoUrl: $('catPhotoUrl').value.trim() || undefined,
+      extras: collectCatastroExtras()
+    };
+  }
+
+  $('btnCatPlayNow').addEventListener('click', () => {
+    if (!state.roomCode || !state.lastCatastroData) {
+      showToast('Crea una sala primero y consulta una vivienda.');
+      return;
+    }
+    socket.emit(
+      'game:playCustom',
+      {
+        code: state.roomCode,
+        catastroData: state.lastCatastroData,
+        overrides: buildCatastroOverrides()
+      },
+      (res) => {
+        if (res && res.error) {
+          showToast(res.error);
+          return;
+        }
+        $('modalCatastro').close();
+        showToast('Vivienda lanzada en directo en la sala.');
+      }
+    );
+  });
+
+  $('btnCatSaveDeck').addEventListener('click', async () => {
+    if (!state.lastCatastroData) return;
+    const res = await fetch('/api/catastro/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        catastroData: state.lastCatastroData,
+        overrides: buildCatastroOverrides()
+      })
+    }).then((r) => r.json());
+    if (res.ok) {
+      updateCustomListingsBadge(res.totalCount);
+      showToast('Vivienda guardada en el mazo.');
+    } else {
+      showToast(res.error || 'No se pudo guardar.');
+    }
+  });
+
+  // --- MODALES (IMPORTAR IDEALISTA & CHROMECAST/TAILSCALE) ---
+  $('btnOpenImport').addEventListener('click', () => {
+    $('modalImport').showModal();
+    loadSavedListings();
+  });
+
+  $('btnOpenCastHelp').addEventListener('click', () => {
+    $('modalCastHelp').showModal();
+  });
+
+  document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+    btn.addEventListener('click', () => $(btn.dataset.closeModal).close());
+  });
+
+  $('btnFullscreen').addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+
+  $('btnHome').addEventListener('click', () => {
+    state.roomCode = null;
+    state.room = null;
+    switchView(null);
+  });
+
+  // Tabs del modal de importación
+  document.querySelectorAll('[data-import-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-import-tab]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      const tab = btn.dataset.importTab;
+      $('tabBookmarklet').classList.toggle('hidden', tab !== 'bookmarklet');
+      $('tabManual').classList.toggle('hidden', tab !== 'manual');
+      $('tabJson').classList.toggle('hidden', tab !== 'json');
+      $('tabSaved').classList.toggle('hidden', tab !== 'saved');
+      if (tab === 'saved') loadSavedListings();
+    });
+  });
+
+  $('btnCopyBookmarklet').addEventListener('click', async () => {
+    const code = $('bookmarkletLink').getAttribute('href');
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Código del bookmarklet copiado.');
+    } catch {
+      showToast('Copia manualmente el enlace del botón.');
+    }
+  });
+
+  $('manCity').addEventListener('change', (e) => {
+    populateMunicipalitySelect($('manMuni'), e.target.value, false);
+  });
+
+  $('tabManual').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cityId = $('manCity').value;
+    const muniId = $('manMuni').value;
+    const city = state.cities.find((c) => c.id === cityId);
+    const muni = city?.municipalities.find((m) => m.id === muniId);
+    const payload = {
+      title: $('manTitle').value.trim(),
+      price: Number($('manPrice').value),
+      cityId,
+      cityName: city?.name || '',
+      municipalityId: muniId,
+      municipalityName: muni?.name || '',
+      m2: Number($('manM2').value) || 85,
+      rooms: Number($('manRooms').value) || 2,
+      operation: $('manOp').value,
+      photos: $('manPhoto').value.trim() ? [$('manPhoto').value.trim()] : [],
+      url: $('manUrl').value.trim() || null
+    };
+    const res = await fetch('/api/import/idealista', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    }).then((r) => r.json());
+    updateCustomListingsBadge(res.totalCount);
+    showToast(`Anuncio guardado (${res.totalCount} en total).`);
+    $('tabManual').reset();
+  });
+
+  $('btnSubmitJson').addEventListener('click', async () => {
+    try {
+      const parsed = JSON.parse($('jsonImportArea').value);
+      const res = await fetch('/api/import/idealista', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: Array.isArray(parsed) ? parsed : [parsed] })
+      }).then((r) => r.json());
+      updateCustomListingsBadge(res.totalCount);
+      $('jsonImportArea').value = '';
+      showToast(`Importados ${res.addedCount} anuncios reales.`);
+    } catch {
+      showToast('El JSON no es válido. Revísalo e inténtalo de nuevo.');
+    }
+  });
+
+  async function loadSavedListings() {
+    const res = await fetch('/api/custom-listings').then((r) => r.json());
+    const items = res.items || [];
+    updateCustomListingsBadge(items.length);
+    if (!items.length) {
+      $('savedListingsList').innerHTML =
+        '<p class="helper-note">Todavía no has importado anuncios propios. Usa el Bookmarklet o añade uno manualmente.</p>';
+      return;
+    }
+    $('savedListingsList').innerHTML = items
+      .map(
+        (it) => `
+        <div class="saved-item">
+          <div>
+            <strong>${escapeHtml(it.title)}</strong>
+            <div class="helper-note">${escapeHtml(it.municipalityName)} · ${it.m2} m² · ${formatEuro(it.price, it.operation)}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" data-del-listing="${it.id}">Borrar</button>
+        </div>`
+      )
+      .join('');
+  }
+
+  $('savedListingsList').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-del-listing]');
+    if (!btn) return;
+    await fetch(`/api/custom-listings/${btn.dataset.delListing}`, { method: 'DELETE' });
+    loadSavedListings();
+  });
+
+  // --- EVENTOS SOCKET.IO ---
+  socket.on('room:state', (roomState) => {
+    state.room = roomState;
+    renderRoom();
+  });
+
+  socket.on('connect', () => {
+    // Reconexión automática si el móvil se bloqueó o cambió de red
+    if (state.role === 'mobile' && state.roomCode && state.playerId) {
+      const lastName = localStorage.getItem('pj_last_name') || 'Jugador';
+      socket.emit('room:join', { code: state.roomCode, name: lastName, playerId: state.playerId }, (res) => {
+        if (res && res.ok) {
+          state.room = res.state;
+          renderRoom();
+        }
+      });
+    } else if (state.role === 'tv' && state.roomCode) {
+      socket.emit('room:watch', { code: state.roomCode }, (res) => {
+        if (res && res.ok) {
+          state.room = res.state;
+          renderRoom();
+        }
+      });
+    }
+  });
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // --- DETECCIÓN DE URL DIRECTA (/join/XXXX) ---
+  function handleDeepLink() {
+    const match = window.location.pathname.match(/^\/join\/([A-Za-z0-9]{4})$/);
+    const savedName = localStorage.getItem('pj_last_name');
+    if (savedName) $('inputJoinName').value = savedName;
+    if (match) {
+      $('inputJoinCode').value = match[1].toUpperCase();
+      $('inputJoinName').focus();
+    }
+  }
+
+  loadInitialData();
+  handleDeepLink();
+})();
