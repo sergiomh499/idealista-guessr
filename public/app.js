@@ -221,8 +221,8 @@
   function updateCustomListingsBadge(count) {
     $('tvCustomCountBadge').textContent =
       count > 0
-        ? `Fotocasa en vivo + ${count} de Idealista`
-        : 'Anuncios reales en vivo (Fotocasa)';
+        ? `Fotocasa + Pisos.com + ${count} propios`
+        : 'En vivo: Fotocasa + Pisos.com';
     $('savedCountTab').textContent = String(count);
   }
 
@@ -980,9 +980,11 @@
         extLink.href = item.url;
         extLink.textContent = item.url.includes('fotocasa.es')
           ? 'Ver anuncio real en Fotocasa'
-          : item.url.includes('sedecatastro.gob.es')
-            ? 'Ver ficha en el Catastro Oficial'
-            : 'Ver anuncio real en Idealista';
+          : item.url.includes('pisos.com')
+            ? 'Ver anuncio real en Pisos.com'
+            : item.url.includes('sedecatastro.gob.es')
+              ? 'Ver ficha en el Catastro Oficial'
+              : 'Ver anuncio real en Idealista';
         extLink.classList.remove('hidden');
       } else {
         extLink.classList.add('hidden');

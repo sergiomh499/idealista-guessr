@@ -1,6 +1,7 @@
 const { generateRoundDeck } = require('./catalog');
 const { loadCustomListings, fetchFromOfficialIdealistaApi, hasOfficialApiKeys } = require('./idealistaService');
 const { fetchLiveFotocasaListings } = require('./fotocasaService');
+const { fetchLivePisosListings } = require('./pisosService');
 const { findLocation } = require('./spainLocations');
 
 const MAX_PLAYERS = 20;
@@ -214,21 +215,38 @@ class GameEngine {
 
     let customListings = loadCustomListings();
 
-    // 1. Fuente principal en vivo sin API key: anuncios reales con fotos de Fotocasa
-    try {
-      const liveFotocasa = await fetchLiveFotocasaListings({
+    // 1. Fuentes principales en vivo sin API key (en paralelo): Fotocasa + Pisos.com
+    const halfCount = Math.max(3, Math.ceil((room.settings.roundsCount + 4) / 2));
+    const [fcRes, pisosRes] = await Promise.allSettled([
+      fetchLiveFotocasaListings({
         cityId: room.settings.cityId,
         municipalityId: room.settings.municipalityId,
         neighborhood: room.settings.neighborhood || 'all',
         operation: room.settings.operation,
-        count: room.settings.roundsCount + 4
-      });
-      if (liveFotocasa.length > 0) {
-        // Priorizar anuncios importados manualmente de Idealista y rellenar con Fotocasa real en vivo
-        customListings = [...customListings, ...liveFotocasa];
-      }
-    } catch (err) {
-      console.warn('[Fotocasa Live] Fallback a otras fuentes:', err.message);
+        count: room.settings.roundsCount + 2
+      }),
+      fetchLivePisosListings({
+        cityId: room.settings.cityId,
+        municipalityId: room.settings.municipalityId,
+        neighborhood: room.settings.neighborhood || 'all',
+        operation: room.settings.operation,
+        count: halfCount + 2
+      })
+    ]);
+
+    const liveFotocasa = fcRes.status === 'fulfilled' ? fcRes.value : [];
+    const livePisos = pisosRes.status === 'fulfilled' ? pisosRes.value : [];
+
+    // Intercalar anuncios reales de Fotocasa y Pisos.com para máxima variedad en cada partida
+    const interleaved = [];
+    const maxLen = Math.max(liveFotocasa.length, livePisos.length);
+    for (let i = 0; i < maxLen; i++) {
+      if (i < liveFotocasa.length) interleaved.push(liveFotocasa[i]);
+      if (i < livePisos.length) interleaved.push(livePisos[i]);
+    }
+
+    if (interleaved.length > 0) {
+      customListings = [...customListings, ...interleaved];
     }
 
     // 2. Si además hay credenciales de la API oficial de Idealista, añadirlos también

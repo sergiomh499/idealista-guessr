@@ -316,5 +316,6 @@ async function fetchLiveFotocasaListings({ cityId, municipalityId, neighborhood 
 
 module.exports = {
   fetchLiveFotocasaListings,
-  fetchNeighborhoodsForMunicipality
+  fetchNeighborhoodsForMunicipality,
+  detectSpecialAlerts
 };
