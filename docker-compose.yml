@@ -1,0 +1,14 @@
+services:
+  idealista-guessr:
+    build: .
+    container_name: idealista-guessr
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      # Opcional: credenciales oficiales de developers.idealista.com
+      # - IDEALISTA_API_KEY=
+      # - IDEALISTA_API_SECRET=
+    volumes:
+      - ./data:/app/data

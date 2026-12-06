@@ -1,32 +1,130 @@
+<div align="center">
+
 # Precio Justo · Edición Inmobiliaria
 
-Juego web multijugador (estilo Kahoot / Jackbox) para adivinar precios reales de viviendas en España con hasta **6 personas**: pantalla TV para proyectar por **Chromecast** y apuestas secretas desde cada móvil (en Wi-Fi local, **Tailscale** o internet vía **Tailscale Funnel**).
+**Juego web multijugador (TV / Chromecast + hasta 6 móviles) para adivinar precios reales de viviendas en España**
 
-## Características principales
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-Tiempo%20Real-010101?logo=socket.io&logoColor=white)
+![Leaflet](https://img.shields.io/badge/Mapa-Leaflet%20%2B%20OSM-199900?logo=leaflet&logoColor=white)
+![License: MIT](https://img.shields.io/badge/Licencia-MIT-B62682)
 
-- **TV / Chromecast + hasta 6 móviles:** selector de **Ciudad / Provincia** y **Municipio** en la misma pantalla (incluye los **179 municipios oficiales de la Comunidad de Madrid** y las principales ciudades de España), Compra o Alquiler, rondas y temporizador (1 minuto por defecto).
-- **Anuncios reales en vivo sin API key:** consulta anuncios reales con fotos de **Fotocasa** usando códigos oficiales del INE, más importador gratuito (Bookmarklet 1 clic / JSON / manual) para añadir anuncios reales de **Idealista**.
-- **Mapa interactivo (Leaflet + OpenStreetMap):** visible tanto en la pantalla TV como en el móvil de cada jugador.
-- **Calculadora bidireccional de `m²` y `€/m²`** en el móvil de cada jugador, además de galería de fotos independiente y ficha completa.
-- **Modo Dirección / Referencia Catastral + Tasación AVM:** consulta el **Catastro Oficial de España** (superficie construida, año, planta, coordenadas e imagen aérea PNOA) y calcula una valoración AVM ponderada por distancia Haversine, similitud de tamaño, filtrado de outliers IQR y ajustes hedónicos.
-- **Control remoto desde el primer móvil:** el primer jugador en unirse puede cambiar de municipio, pasar fotos y avanzar rondas desde su móvil mientras se proyecta en Chromecast.
+</div>
 
-## Instalación y uso
+Proyecta la pantalla de la sala en tu **TV / Chromecast** y deja que hasta **6 amigos** se unan escaneando el **código QR** desde su móvil para apostar en secreto el precio real de pisos, áticos y chalets en cualquier ciudad o municipio de España.
+
+---
+
+## Capturas reales de la aplicación
+
+### Pantalla TV / Chromecast — Lobby y selección de Ciudad + Municipio
+> En una sola pantalla se elige Ciudad/Provincia y Municipio (incluyendo los **179 municipios oficiales de la Comunidad de Madrid**), Compra/Alquiler, rondas y tiempo, mientras el QR permite unirse al instante.
+
+![Lobby TV con selector de ciudad, municipio y código QR](docs/screenshots/02-tv-lobby.png)
+
+### Ronda en directo en TV (fotos reales + mapa interactivo)
+> Anuncios reales en vivo con galería de fotos, características completas, mapa de ubicación y estado de apuestas en tiempo real.
+
+![Ronda en directo en pantalla TV con fotos reales y mapa](docs/screenshots/03-tv-round.png)
+
+### Experiencia en móvil (detalles + calculadora `m² × €/m²`) y Revelación en TV
+
+| Móvil del jugador (fotos, ficha y calculadora `€/m²`) | Pantalla TV — Revelación y clasificación |
+| :---: | :---: |
+| <img src="docs/screenshots/04-mobile-play.png" alt="Vista móvil del jugador con calculadora de m2 y precio por m2" width="290" /> | <img src="docs/screenshots/05-tv-reveal.png" alt="Pantalla TV revelando el precio real y clasificación" width="560" /> |
+
+<details>
+<summary>Ver captura de portada (selección TV vs Móvil)</summary>
+
+![Portada de Precio Justo Inmobiliaria](docs/screenshots/01-landing.png)
+
+</details>
+
+---
+
+## Características
+
+- **Multijugador estilo Kahoot / Jackbox (hasta 6 jugadores):**
+  - Pantalla TV optimizada para 16:9 y **Chromecast** con botón de pantalla completa.
+  - Apuestas secretas desde el móvil con deslizador, teclado numérico y botones de incremento rápido.
+  - El **primer móvil en entrar** recibe control remoto de la TV (cambiar ciudad/municipio, pasar fotos, iniciar partida y avanzar rondas).
+  - Reconexión automática por `localStorage` si se bloquea el móvil o cambia la red.
+- **Anuncios reales en vivo sin API key:**
+  - Integración directa con **Fotocasa** mediante códigos oficiales del **INE** (provincia y municipio) tanto para **Compra** como para **Alquiler**.
+  - **Importador gratuito de Idealista** mediante Bookmarklet de 1 clic, pegado JSON o formulario manual (priorizado automáticamente sobre la zona elegida).
+  - Soporte opcional para la API oficial de Idealista (`IDEALISTA_API_KEY` / `IDEALISTA_API_SECRET`).
+- **Mapa interactivo (Leaflet + OpenStreetMap):**
+  - Integrado tanto en la pantalla TV como en la pestaña *Ver mapa* de cada móvil.
+- **Calculadora bidireccional de `m²` y `€/m²`:**
+  - Sincronización instantánea en el móvil: editar el precio total calcula el `€/m²`, y ajustar el `€/m²` recalcula el precio total de la apuesta.
+- **Modo Dirección / Referencia Catastral + Tasación AVM:**
+  - Consulta el **Catastro Oficial de España** (superficie construida `m²`, año de construcción, planta/puerta, coordenadas GPS, ortofoto PNOA del IGN y plano catastral).
+  - **Modelo de Tasación AVM (`src/catastroService.js`):**
+    1. Recolecta hasta 90 testigos reales vivos en el municipio INE exacto.
+    2. Filtra outliers estadísticos mediante rango intercuartílico (**IQR Tukey 1.5×**).
+    3. Pondera por **distancia espacial Haversine** (kernel Gaussiano de proximidad) y **similitud de superficie** (50% media ponderada + 50% mediana ponderada).
+    4. Aplica elasticidad de tamaño y **ajustes hedónicos** (antigüedad del Catastro, planta, estado y extras: ascensor, garaje, terraza, piscina).
+    5. Devuelve precio estimado, rango de confianza e índice de fiabilidad (%).
+  - Permite activar **Modo sorpresa** (oculta la tasación en pantalla) o introducir un **precio real secreto** para jugar con tu propia casa.
+
+---
+
+## Instalación rápida
+
+### Opción 1: Node.js
 
 ```bash
+git clone https://github.com/sergiomh499/idealista-guessr.git
+cd idealista-guessr
 npm install
 npm start
 ```
 
-El servidor escucha en `http://0.0.0.0:3000`.
+Abre `http://localhost:3000` en tu navegador.
 
-### Jugar fuera de casa (Tailscale / Tailscale Funnel)
-
-- **Solo dentro de tu Tailnet:** abre `http://<tu-ip-tailscale>:3000` o `http://<tu-equipo>.ts.net:3000`.
-- **Abierto a amigos sin Tailscale:**
+### Opción 2: Docker Compose
 
 ```bash
-tailscale funnel --bg 3000
+git clone https://github.com/sergiomh499/idealista-guessr.git
+cd idealista-guessr
+docker compose up -d
 ```
 
-Al abrir la URL HTTPS generada por Tailscale Funnel, el código QR del lobby apunta automáticamente a esa dirección pública para que cualquier móvil se una escaneándolo.
+---
+
+## Jugar fuera de casa (Chromecast + Tailscale)
+
+1. **Dentro de tu Tailnet:** abre `http://<tu-ip-tailscale>:3000` desde el móvil o portátil y proyecta en el Chromecast con *Enviar pantalla / Cast*.
+2. **Con amigos que NO tienen Tailscale instalado:** publica el puerto con **Tailscale Funnel**:
+   ```bash
+   tailscale funnel --bg 3000
+   ```
+   Al abrir la URL HTTPS (`https://<tu-equipo>.ts.net`), el código QR del lobby apunta automáticamente a esa URL pública para que cualquier móvil se una escaneándolo.
+
+---
+
+## Estructura del proyecto
+
+```text
+├── public/
+│   ├── index.html             # Vistas TV, Móvil y modales (Catastro, Idealista, Cast)
+│   ├── styles.css             # Diseño responsive (16:9 TV + móvil)
+│   └── app.js                 # Cliente Socket.IO, Leaflet y calculadora €/m²
+├── src/
+│   ├── server.js              # Express + Socket.IO + QR + detección de red
+│   ├── gameEngine.js          # Motor de salas, temporizador y puntuación
+│   ├── fotocasaService.js     # Anuncios reales en vivo por código INE
+│   ├── catastroService.js     # Catastro Oficial + algoritmo de tasación AVM
+│   ├── idealistaService.js    # Bookmarklet, importador y API oficial opcional
+│   ├── spainLocations.js      # Ciudades y municipios con códigos INE
+│   ├── madridMunicipalities.js# Los 179 municipios oficiales de la Comunidad de Madrid
+│   └── catalog.js             # Catálogo de respaldo calibrado por €/m²
+├── docs/screenshots/          # Capturas reales de TV y móvil
+├── Dockerfile
+├── docker-compose.yml
+└── LICENSE
+```
+
+## Licencia
+
+Distribuido bajo licencia [MIT](LICENSE).

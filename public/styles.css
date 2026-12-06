@@ -1724,11 +1724,14 @@ textarea {
   .settings-row,
   .qr-box,
   .slots-grid,
-  .specs-bar,
   .live-players-list,
   .manual-grid,
   .podium-grid {
     grid-template-columns: 1fr;
+  }
+
+  .specs-bar {
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .qr-image-wrap {
