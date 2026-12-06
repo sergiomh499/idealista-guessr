@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.TasadorTV" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#1B1E23</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

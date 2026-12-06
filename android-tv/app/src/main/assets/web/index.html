@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tasador · Adivina el precio real de viviendas en España</title>
+  <meta name="description" content="Juego web multijugador para TV/Chromecast y hasta 6 móviles: adivina el precio real de pisos y casas en España con anuncios reales, mapa interactivo, calculadora €/m² y tasación Catastro AVM." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tasador · Juego inmobiliario multijugador" />
+  <meta property="og:description" content="Adivina el precio real de viviendas en España con hasta 6 amigos en TV/Chromecast + móviles. Incluye Fotocasa en vivo, importador de Idealista y tasación Catastro AVM." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- HEADER GLOBAL -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left">
+        <button type="button" class="brand-btn" id="btnHome" aria-label="Volver al inicio">
+          <img src="/favicon.svg" alt="" class="brand-mark-svg" width="38" height="38" />
+          <span class="brand-text">
+            <strong>tasador<span class="brand-dot">.</span></strong>
+            <small>juego inmobiliario</small>
+          </span>
+        </button>
+        <div class="room-pill hidden" id="topRoomBadge">
+          <span class="room-pill-label">SALA</span>
+          <strong id="topRoomCode">----</strong>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-lime btn-sm" id="btnOpenCatastro">
+          Dirección / Catastro
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenImport">
+          Importar Idealista
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnOpenCastHelp">
+          Chromecast / Tailscale
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm hidden" id="btnFullscreen">
+          Pantalla completa
+        </button>
+      </div>
+    </header>
+
+    <!-- BANNER DE ERRORES / AVISOS -->
+    <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- VISTA 1: PORTADA / SELECCIÓN DE ROL -->
+    <main id="viewLanding" class="view view-landing">
+      <section class="landing-hero">
+        <h1>Adivina el precio real de pisos en España con tus amigos</h1>
+        <p class="landing-lead">
+          Proyecta la pantalla TV por Chromecast y que hasta 6 personas apuesten el precio en secreto desde su móvil, incluso fuera de casa por Tailscale.
+        </p>
+      </section>
+
+      <section class="landing-grid">
+        <article class="role-card role-card-tv">
+          <div class="role-header">
+            <span class="role-tag">Para TV / Chromecast / Portátil</span>
+            <h2>Crear sala en pantalla TV</h2>
+          </div>
+          <p>
+            Elige ciudad y municipio en la misma pantalla, muestra el código QR para que todos se unan y proyecta las fotos del inmueble.
+          </p>
+          <button type="button" class="btn btn-primary btn-lg" id="btnCreateRoom">
+            Crear sala TV ahora
+          </button>
+        </article>
+
+        <article class="role-card role-card-mobile">
+          <div class="role-header">
+            <span class="role-tag">Para jugadores en móvil</span>
+            <h2>Unirme a una sala</h2>
+          </div>
+          <form id="formJoinLanding" class="join-form">
+            <div class="field-row">
+              <label for="inputJoinCode">Código de sala (4 letras)</label>
+              <input
+                id="inputJoinCode"
+                type="text"
+                maxlength="4"
+                placeholder="Ej. M4DR"
+                autocomplete="off"
+                autocapitalize="characters"
+                required
+              />
+            </div>
+            <div class="field-row">
+              <label for="inputJoinName">Tu nombre</label>
+              <input
+                id="inputJoinName"
+                type="text"
+                maxlength="18"
+                placeholder="Tu nombre"
+                autocomplete="given-name"
+                required
+              />
+            </div>
+            <button type="submit" class="btn btn-lime btn-lg">
+              Entrar a la sala
+            </button>
+          </form>
+        </article>
+      </section>
+    </main>
+
+    <!-- VISTA 2: PANTALLA TV / CHROMECAST -->
+    <main id="viewTV" class="view view-tv hidden">
+      <!-- TV LOBBY -->
+      <section id="tvLobby" class="tv-lobby">
+        <div class="tv-lobby-config card">
+          <div class="card-head">
+            <h2>Configura la partida</h2>
+            <span class="meta-chip" id="tvCustomCountBadge">0 anuncios reales importados</span>
+          </div>
+
+          <div class="location-picker-grid">
+            <div class="field-row">
+              <label for="tvSelectCity">Ciudad / Provincia</label>
+              <select id="tvSelectCity"></select>
+            </div>
+            <div class="field-row">
+              <label for="tvSelectMunicipality">Municipio</label>
+              <select id="tvSelectMunicipality"></select>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <div class="field-row">
+              <label>Operación</label>
+              <div class="segmented" id="tvOpGroup">
+                <button type="button" class="seg-btn active" data-op="sale">Compra</button>
+                <button type="button" class="seg-btn" data-op="rent">Alquiler (€/mes)</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label for="tvSelectRounds">Rondas</label>
+              <select id="tvSelectRounds">
+                <option value="5">5 pisos</option>
+                <option value="8">8 pisos</option>
+                <option value="10">10 pisos</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <label for="tvSelectTimer">Tiempo</label>
+              <select id="tvSelectTimer">
+                <option value="20">20 seg</option>
+                <option value="30">30 seg</option>
+                <option value="45">45 seg</option>
+                <option value="60" selected>1 min</option>
+                <option value="0">Sin límite</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="zone-summary" id="tvZoneSummary">
+            Jugando en <strong>Madrid · Madrid Capital</strong> (Compra)
+          </div>
+
+          <div class="tv-lobby-cta">
+            <button type="button" class="btn btn-primary btn-lg" id="btnTvStartGame">
+              Empezar partida
+            </button>
+            <p class="helper-note" id="tvStartHint">
+              Se necesita al menos 1 jugador conectado desde su móvil (máximo 6).
+            </p>
+          </div>
+        </div>
+
+        <div class="tv-lobby-join card">
+          <div class="card-head">
+            <h2>Únete con el móvil</h2>
+            <span class="players-counter" id="tvPlayersCounter">0 / 6 jugadores</span>
+          </div>
+
+          <div class="qr-box">
+            <div class="qr-image-wrap">
+              <img id="tvQrImage" alt="Código QR para unirse a la sala" />
+            </div>
+            <div class="qr-details">
+              <div class="big-code-block">
+                <span>Código de sala</span>
+                <strong id="tvBigRoomCode">----</strong>
+              </div>
+              <div class="field-row qr-url-selector">
+                <label for="selectQrBaseUrl">Enlace del QR (Wi-Fi / Tailscale)</label>
+                <select id="selectQrBaseUrl"></select>
+              </div>
+              <div class="join-link-copy">
+                <code id="tvJoinUrlText">Cargando enlace...</code>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnCopyJoinUrl">Copiar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="slots-grid" id="tvPlayerSlots"></div>
+        </div>
+      </section>
+
+      <!-- TV RONDA DE APUESTA -->
+      <section id="tvGuessing" class="tv-round hidden">
+        <div class="round-topbar">
+          <div class="round-meta">
+            <span class="round-badge" id="tvRoundBadge">Ronda 1 / 5</span>
+            <span class="zone-badge" id="tvRoundZone">Madrid · Chamberí</span>
+            <span class="source-badge" id="tvSourceBadge">Mercado España</span>
+          </div>
+          <div class="timer-pill" id="tvTimerPill">30s</div>
+        </div>
+
+        <div class="tv-round-grid">
+          <div class="gallery-panel-col">
+            <div class="gallery-panel card">
+              <div class="gallery-stage">
+                <img id="tvMainPhoto" alt="Fotografía de la vivienda" />
+                <button type="button" class="gallery-nav gallery-prev" id="btnTvPrevPhoto" aria-label="Foto anterior">&#8249;</button>
+                <button type="button" class="gallery-nav gallery-next" id="btnTvNextPhoto" aria-label="Foto siguiente">&#8250;</button>
+                <span class="photo-counter" id="tvPhotoCounter">1 / 3</span>
+              </div>
+              <div class="gallery-thumbs" id="tvPhotoThumbs"></div>
+            </div>
+
+            <div class="card tv-map-card">
+              <div class="card-head tv-map-head">
+                <h3>Ubicación en el mapa</h3>
+                <span class="meta-chip" id="tvMapAddress">Madrid</span>
+              </div>
+              <div id="tvMap" class="map-box map-box-tv"></div>
+            </div>
+          </div>
+
+          <div class="listing-panel">
+            <div class="card listing-info-card">
+              <h2 id="tvListingTitle">Piso en Chamberí</h2>
+              <p class="listing-subtitle" id="tvListingSubtitle">Chamberí, Madrid Capital · Compra</p>
+
+              <div class="specs-bar" id="tvSpecsBar"></div>
+              <div class="features-list" id="tvFeaturesList"></div>
+              <p class="listing-desc" id="tvListingDesc"></p>
+            </div>
+
+            <div class="card live-players-card">
+              <div class="card-head">
+                <h3>Apuestas recibidas</h3>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnTvRevealNow">Revelar ya</button>
+              </div>
+              <div class="live-players-list" id="tvLivePlayers"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TV REVELACIÓN DE PRECIO -->
+      <section id="tvReveal" class="tv-reveal hidden">
+        <div class="reveal-hero card">
+          <div class="reveal-photo-mini">
+            <img id="tvRevealPhoto" alt="Vivienda revelada" />
+          </div>
+          <div class="reveal-price-block">
+            <span class="reveal-label" id="tvRevealLabel">Precio real de venta</span>
+            <strong class="reveal-price" id="tvRevealPrice">350.000 €</strong>
+            <div class="reveal-submeta">
+              <span id="tvRevealPerM2">4.120 €/m²</span>
+              <span id="tvRevealTitle">Piso en Chamberí</span>
+              <a id="tvRevealExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="hidden">Ver anuncio en Idealista</a>
+            </div>
+          </div>
+          <div class="reveal-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btnTvNextRound">Siguiente piso</button>
+          </div>
+        </div>
+
+        <div class="reveal-body-grid">
+          <div class="card reveal-guesses-card">
+            <h3>Apuestas de esta ronda</h3>
+            <div class="price-scale" id="tvPriceScale"></div>
+            <div class="results-list" id="tvRoundResultsList"></div>
+          </div>
+
+          <div class="card reveal-standings-card">
+            <h3>Clasificación general</h3>
+            <ol class="standings-list" id="tvStandingsList"></ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- TV PODIO FINAL -->
+      <section id="tvFinished" class="tv-finished hidden">
+        <div class="card podium-card">
+          <h2>Resultado final</h2>
+          <p class="podium-subtitle" id="tvFinishedZone">Madrid · Madrid Capital</p>
+          <div class="podium-grid" id="tvPodiumGrid"></div>
+          <ol class="standings-list standings-final" id="tvFinalList"></ol>
+          <div class="podium-actions">
+            <button type="button" class="btn btn-primary btn-lg" id="btnTvPlayAgain">
+              Nueva partida (cambiar ciudad / municipio)
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- VISTA 3: JUGADOR EN MÓVIL -->
+    <main id="viewMobile" class="view view-mobile hidden">
+      <div class="mobile-header-bar">
+        <div class="mobile-player-chip">
+          <span class="player-dot" id="mobPlayerDot"></span>
+          <strong id="mobPlayerName">Jugador</strong>
+          <span class="controller-tag hidden" id="mobControllerTag">Control TV</span>
+        </div>
+        <div class="mobile-score-chip">
+          <strong id="mobPlayerScore">0</strong> pts
+        </div>
+      </div>
+
+      <!-- MÓVIL EN LOBBY -->
+      <section id="mobLobby" class="mob-section card">
+        <h2>Estás dentro de la sala</h2>
+        <p class="mob-zone-summary" id="mobLobbyZone">Esperando inicio...</p>
+        <div class="mob-players-mini" id="mobLobbyPlayers"></div>
+
+        <!-- Controles remotos para el jugador host (útil al proyectar desde Pixel 9 Pro por Chromecast) -->
+        <div id="mobRemoteControls" class="mob-remote hidden">
+          <div class="remote-divider">Control remoto de la TV</div>
+          <div class="field-row">
+            <label for="mobSelectCity">Ciudad / Provincia</label>
+            <select id="mobSelectCity"></select>
+          </div>
+          <div class="field-row">
+            <label for="mobSelectMunicipality">Municipio</label>
+            <select id="mobSelectMunicipality"></select>
+          </div>
+          <div class="remote-row-2">
+            <div class="field-row">
+              <label for="mobSelectOp">Operación</label>
+              <select id="mobSelectOp">
+                <option value="sale">Compra</option>
+                <option value="rent">Alquiler</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="mobSelectRounds">Rondas</label>
+              <select id="mobSelectRounds">
+                <option value="5">5 pisos</option>
+                <option value="8">8 pisos</option>
+                <option value="10">10 pisos</option>
+              </select>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-lg" id="btnMobStartGame">
+            Empezar partida en TV
+          </button>
+        </div>
+
+        <p id="mobWaitingHostMsg" class="helper-note">
+          Mira la pantalla de la TV. La partida comenzará en unos segundos.
+        </p>
+      </section>
+
+      <!-- MÓVIL APOSTANDO -->
+      <section id="mobGuessing" class="mob-section hidden">
+        <div class="card mob-property-card">
+          <div class="mob-prop-header">
+            <div class="mob-prop-meta">
+              <span class="round-badge-sm" id="mobRoundBadge">Ronda 1/5</span>
+              <strong id="mobPropTitle">Piso en Chamberí</strong>
+              <span id="mobPropUbication">Chamberí, Madrid Capital</span>
+            </div>
+            <div class="timer-pill timer-pill-sm" id="mobTimerPill">60s</div>
+          </div>
+
+          <div class="segmented mob-view-tabs" id="mobPropTabs">
+            <button type="button" class="seg-btn active" data-mob-tab="details">Fotos y detalles</button>
+            <button type="button" class="seg-btn" data-mob-tab="map">Ver mapa</button>
+          </div>
+
+          <div id="mobTabDetails" class="mob-tab-panel">
+            <div class="mob-gallery-stage">
+              <img id="mobMainPhoto" alt="Vivienda actual" />
+              <button type="button" class="gallery-nav gallery-nav-sm gallery-prev" id="btnMobLocalPrevPhoto" aria-label="Foto anterior">&#8249;</button>
+              <button type="button" class="gallery-nav gallery-nav-sm gallery-next" id="btnMobLocalNextPhoto" aria-label="Foto siguiente">&#8250;</button>
+              <span class="photo-counter" id="mobPhotoCounter">1 / 1</span>
+            </div>
+
+            <div class="specs-bar specs-bar-mob" id="mobSpecsBar"></div>
+            <div class="features-list" id="mobFeaturesList"></div>
+            <p class="listing-desc mob-desc" id="mobListingDesc"></p>
+
+            <div class="mob-photo-controls hidden" id="mobTvPhotoControls">
+              <button type="button" class="btn btn-ghost btn-sm" id="btnMobPrevPhoto">Foto anterior TV</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btnMobNextPhoto">Foto siguiente TV</button>
+            </div>
+          </div>
+
+          <div id="mobTabMap" class="mob-tab-panel hidden">
+            <div id="mobMap" class="map-box map-box-mob"></div>
+            <p class="helper-note" id="mobMapCaption"></p>
+          </div>
+        </div>
+
+        <div id="mobGuessFormWrap" class="card mob-bet-card">
+          <label for="mobPriceInput" class="bet-label" id="mobBetLabel">¿Cuál es el precio de venta?</label>
+          <div class="bet-display" id="mobBetFormatted">250.000 €</div>
+
+          <input
+            id="mobPriceInput"
+            type="number"
+            inputmode="numeric"
+            step="1000"
+            min="100"
+            class="bet-number-input"
+            aria-label="Introduce el precio en euros"
+          />
+
+          <input id="mobPriceSlider" type="range" class="bet-slider" />
+
+          <div class="quick-steps" id="mobQuickSteps"></div>
+
+          <!-- CALCULADORA m² y €/m² -->
+          <div class="m2-calc-box">
+            <div class="m2-calc-head">
+              <strong>Calculadora €/m²</strong>
+              <span id="mobCalcSurface">90 m²</span>
+            </div>
+            <div class="m2-calc-controls">
+              <button type="button" class="step-btn calc-step-btn" id="btnCalcMinus">-200</button>
+              <div class="calc-input-wrap">
+                <input
+                  id="mobPricePerM2Input"
+                  type="number"
+                  inputmode="decimal"
+                  min="1"
+                  aria-label="Precio por metro cuadrado"
+                />
+                <span id="mobCalcUnit">€/m²</span>
+              </div>
+              <button type="button" class="step-btn calc-step-btn" id="btnCalcPlus">+200</button>
+            </div>
+            <div class="m2-calc-formula" id="mobCalcFormula">90 m² × 2.778 €/m² = 250.000 €</div>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-lg bet-submit-btn" id="btnMobSubmitGuess">
+            Enviar apuesta secreta
+          </button>
+        </div>
+
+        <div id="mobGuessLockedWrap" class="card mob-locked-card hidden">
+          <span class="locked-check">Apuesta enviada</span>
+          <strong class="locked-amount" id="mobLockedAmount">250.000 €</strong>
+          <p id="mobLockedStatus">Esperando al resto de jugadores...</p>
+          <button type="button" class="btn btn-ghost hidden" id="btnMobRevealNow">
+            Revelar precio ahora en TV
+          </button>
+        </div>
+      </section>
+
+      <!-- MÓVIL REVELACIÓN -->
+      <section id="mobReveal" class="mob-section card hidden">
+        <span class="reveal-label">Precio real</span>
+        <strong class="mob-real-price" id="mobRevealRealPrice">350.000 €</strong>
+        <div class="mob-my-result" id="mobMyResultBox"></div>
+        <button type="button" class="btn btn-primary btn-lg hidden" id="btnMobNextRound">
+          Siguiente piso en TV
+        </button>
+        <p class="helper-note" id="mobRevealWaitMsg">Mira la clasificación en la TV.</p>
+      </section>
+
+      <!-- MÓVIL FIN DE PARTIDA -->
+      <section id="mobFinished" class="mob-section card hidden">
+        <h2>Partida terminada</h2>
+        <div class="mob-final-summary" id="mobFinalSummary"></div>
+        <button type="button" class="btn btn-primary btn-lg hidden" id="btnMobPlayAgain">
+          Volver al lobby para otra partida
+        </button>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: DIRECCIÓN / REFERENCIA CATASTRAL + TASACIÓN AVM -->
+  <dialog id="modalCatastro" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Jugar con Dirección o Referencia Catastral</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalCatastro">Cerrar</button>
+      </div>
+
+      <p class="modal-intro">
+        Introduce cualquier <strong>dirección en España</strong> o su <strong>Referencia Catastral</strong>. Consultamos el Catastro Oficial (m², año, planta y coordenadas) y calculamos una <strong>tasación AVM</strong> usando testigos reales cercanos de Fotocasa.
+      </p>
+
+      <form id="formCatastroLookup" class="catastro-search-form">
+        <div class="field-row">
+          <label for="catQueryInput">Dirección completa o Referencia Catastral</label>
+          <input
+            id="catQueryInput"
+            type="text"
+            placeholder="Ej. Calle Real 20, Parla, Madrid  o  3849701VK3534N"
+            required
+          />
+        </div>
+        <div class="catastro-search-row">
+          <div class="field-row">
+            <label for="catOperation">Operación</label>
+            <select id="catOperation">
+              <option value="sale">Compra</option>
+              <option value="rent">Alquiler (€/mes)</option>
+            </select>
+          </div>
+          <label class="checkbox-inline" for="catHidePrice">
+            <input id="catHidePrice" type="checkbox" checked />
+            <span>Ocultar tasación (modo sorpresa)</span>
+          </label>
+          <button type="submit" class="btn btn-primary" id="btnCatLookup">
+            Consultar y tasar
+          </button>
+        </div>
+      </form>
+
+      <div id="catResultPanel" class="catastro-result hidden">
+        <div class="catastro-summary-box">
+          <div class="catastro-summary-head">
+            <strong id="catResAddress">Dirección oficial</strong>
+            <span class="meta-chip" id="catResRC">RC</span>
+          </div>
+          <div class="catastro-specs-inline" id="catResSpecs"></div>
+        </div>
+
+        <div id="catUnitSelectWrap" class="field-row hidden">
+          <label for="catUnitSelect">El edificio tiene varias viviendas (elige puerta/planta)</label>
+          <select id="catUnitSelect"></select>
+        </div>
+
+        <!-- Desglose AVM (ocultable en modo sorpresa) -->
+        <div id="catValuationBox" class="catastro-avm-box hidden">
+          <div class="avm-top-row">
+            <div>
+              <span class="reveal-label">Tasación AVM estimada</span>
+              <strong class="avm-price" id="catAvmPrice">240.000 €</strong>
+            </div>
+            <div class="avm-meta-right">
+              <span class="avm-confidence" id="catAvmConfidence">Fiabilidad 88%</span>
+              <small id="catAvmRange">Rango: 220.000 € - 260.000 €</small>
+            </div>
+          </div>
+          <ul class="avm-breakdown" id="catAvmBreakdown"></ul>
+        </div>
+
+        <div id="catSecretNotice" class="zone-summary hidden">
+          Tasación AVM calculada en secreto (<strong id="catSecretComps">0 testigos reales</strong>). Desmarca "Ocultar tasación" si quieres ver el desglose antes de jugar.
+        </div>
+
+        <!-- Ajustes hedónicos para afinar la tasación -->
+        <div class="catastro-hedonic-box">
+          <div class="m2-calc-head">
+            <strong>Afinar características (recalcula la tasación)</strong>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnCatRecalc">Recalcular AVM</button>
+          </div>
+          <div class="manual-grid">
+            <div class="field-row">
+              <label for="catOverrideM2">Superficie (m²)</label>
+              <input id="catOverrideM2" type="number" min="15" />
+            </div>
+            <div class="field-row">
+              <label for="catCondition">Estado</label>
+              <select id="catCondition">
+                <option value="normal">Buen estado (normal)</option>
+                <option value="renovated">Recién reformado (+10%)</option>
+                <option value="needs_work">A reformar (-15%)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <label for="catCustomPrice">Precio real secreto opcional (€)</label>
+              <input id="catCustomPrice" type="number" placeholder="Vacío = usar tasación AVM" />
+            </div>
+            <div class="field-row">
+              <label for="catPhotoUrl">Foto propia opcional (URL)</label>
+              <input id="catPhotoUrl" type="url" placeholder="https://..." />
+            </div>
+          </div>
+          <div class="hedonic-checks">
+            <label class="checkbox-inline"><input id="catExtElevator" type="checkbox" /><span>Ascensor</span></label>
+            <label class="checkbox-inline"><input id="catExtGarage" type="checkbox" /><span>Garaje</span></label>
+            <label class="checkbox-inline"><input id="catExtTerrace" type="checkbox" /><span>Terraza</span></label>
+            <label class="checkbox-inline"><input id="catExtPool" type="checkbox" /><span>Piscina</span></label>
+          </div>
+        </div>
+
+        <div class="catastro-actions">
+          <button type="button" class="btn btn-primary btn-lg" id="btnCatPlayNow">
+            Jugar esta vivienda ahora en la sala
+          </button>
+          <button type="button" class="btn btn-ghost" id="btnCatSaveDeck">
+            Guardar en el mazo
+          </button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: IMPORTAR ANUNCIOS REALES DE IDEALISTA (GRATIS) -->
+  <dialog id="modalImport" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Integración gratuita con Idealista</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalImport">Cerrar</button>
+      </div>
+
+      <p class="modal-intro">
+        Idealista protege su web con anti-bot, pero puedes traer <strong>anuncios reales gratis</strong> en 1 clic desde tu propio navegador o pegando sus datos aquí. Los anuncios que importes se priorizan automáticamente al jugar en esa ciudad/municipio.
+      </p>
+
+      <div class="import-tabs">
+        <button type="button" class="seg-btn active" data-import-tab="bookmarklet">1. Bookmarklet (1 clic)</button>
+        <button type="button" class="seg-btn" data-import-tab="manual">2. Añadir piso manual</button>
+        <button type="button" class="seg-btn" data-import-tab="json">3. Pegar JSON</button>
+        <button type="button" class="seg-btn" data-import-tab="saved">Guardados (<span id="savedCountTab">0</span>)</button>
+      </div>
+
+      <div id="tabBookmarklet" class="import-panel">
+        <ol class="steps-list">
+          <li>Arrastra este botón a tu barra de marcadores (o copia el enlace si estás en móvil):</li>
+        </ol>
+        <div class="bookmarklet-box">
+          <a id="bookmarkletLink" href="#" class="btn btn-lime">Enviar anuncios de Idealista al juego</a>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCopyBookmarklet">Copiar código</button>
+        </div>
+        <ol class="steps-list" start="2">
+          <li>Abre <strong>idealista.com</strong>, busca cualquier ciudad o municipio y pulsa el marcador.</li>
+          <li>Importará los anuncios visibles (precio, m², habitaciones, fotos reales) directamente a este servidor.</li>
+        </ol>
+        <p class="helper-note" id="officialApiNote"></p>
+      </div>
+
+      <form id="tabManual" class="import-panel hidden">
+        <div class="manual-grid">
+          <div class="field-row">
+            <label for="manTitle">Título del anuncio</label>
+            <input id="manTitle" type="text" placeholder="Ej. Piso reformado en Ruzafa" required />
+          </div>
+          <div class="field-row">
+            <label for="manPrice">Precio real (€)</label>
+            <input id="manPrice" type="number" placeholder="Ej. 320000" required />
+          </div>
+          <div class="field-row">
+            <label for="manCity">Ciudad</label>
+            <select id="manCity"></select>
+          </div>
+          <div class="field-row">
+            <label for="manMuni">Municipio</label>
+            <select id="manMuni"></select>
+          </div>
+          <div class="field-row">
+            <label for="manM2">Superficie (m²)</label>
+            <input id="manM2" type="number" value="90" required />
+          </div>
+          <div class="field-row">
+            <label for="manRooms">Habitaciones</label>
+            <input id="manRooms" type="number" value="3" min="0" max="12" />
+          </div>
+          <div class="field-row">
+            <label for="manOp">Operación</label>
+            <select id="manOp">
+              <option value="sale">Compra</option>
+              <option value="rent">Alquiler (€/mes)</option>
+            </select>
+          </div>
+          <div class="field-row">
+            <label for="manPhoto">URL foto (opcional)</label>
+            <input id="manPhoto" type="url" placeholder="https://..." />
+          </div>
+        </div>
+        <div class="field-row">
+          <label for="manUrl">Enlace de Idealista (opcional)</label>
+          <input id="manUrl" type="url" placeholder="https://www.idealista.com/inmueble/..." />
+        </div>
+        <button type="submit" class="btn btn-primary">Guardar anuncio real</button>
+      </form>
+
+      <div id="tabJson" class="import-panel hidden">
+        <label for="jsonImportArea">Pega el JSON copiado por el Bookmarklet:</label>
+        <textarea id="jsonImportArea" rows="6" placeholder='[{"title":"Piso en Chamberí","price":480000,"m2":85,"rooms":2,"municipalityName":"Madrid Capital"}]'></textarea>
+        <button type="button" class="btn btn-primary" id="btnSubmitJson">Importar JSON</button>
+      </div>
+
+      <div id="tabSaved" class="import-panel hidden">
+        <div id="savedListingsList" class="saved-list"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- MODAL: CHROMECAST + TAILSCALE (PIXEL 9 PRO EN OTRA CASA) -->
+  <dialog id="modalCastHelp" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Proyectar por Chromecast y jugar por Tailscale</h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalCastHelp">Cerrar</button>
+      </div>
+
+      <div class="guide-block">
+        <h3>1. Desde tu Pixel 9 Pro en otra casa (con Tailscale)</h3>
+        <ol class="steps-list">
+          <li>Activa <strong>Tailscale</strong> en tu Pixel 9 Pro y abre <code id="helpTailscaleUrl">Cargando...</code>.</li>
+          <li>Para proyectar en la tele de esa casa: despliega los ajustes rápidos del Pixel 9 Pro, pulsa <strong>Enviar pantalla (Cast)</strong> hacia el Chromecast (o abre la URL en Chrome de un portátil y elige <strong>Enviar pestaña</strong>).</li>
+          <li>Pulsa <strong>Pantalla completa</strong> arriba para que la vista TV ocupe toda la tele.</li>
+        </ol>
+      </div>
+
+      <div class="guide-block">
+        <h3>2. Para que tus amigos de esa casa entren SIN tener Tailscale</h3>
+        <p class="modal-intro">
+          Si tus amigos no tienen Tailscale instalado en sus móviles, ejecuta una sola vez en el servidor:
+        </p>
+        <pre class="code-snippet">tailscale funnel 3000</pre>
+        <p class="modal-intro">
+          Después selecciona el enlace <strong>Tailscale Funnel (HTTPS público)</strong> <code id="helpFunnelUrl">https://&lt;tu-equipo&gt;.ts.net</code> en el desplegable del QR del lobby. Cualquier móvil podrá escanear el QR y jugar desde datos móviles o el Wi-Fi de esa casa.
+        </p>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  
+  <script src="/app.js"></script>
+</body>
+</html>
