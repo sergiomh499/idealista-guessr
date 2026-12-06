@@ -113,8 +113,13 @@ a:focus-visible {
 }
 
 .brand-text strong {
-  font-size: 1.05rem;
+  font-size: 1.25rem;
   font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.brand-dot {
+  color: var(--accent);
 }
 
 .brand-text small {

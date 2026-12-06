@@ -1,6 +1,8 @@
 <div align="center">
 
-# Tasador
+<img src="public/logo.svg" alt="tasador — juego inmobiliario" width="340" />
+
+<br /><br />
 
 **Juego web multijugador (TV / Chromecast + hasta 6 móviles) para adivinar precios reales de viviendas en España**
 
