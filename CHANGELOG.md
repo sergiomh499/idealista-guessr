@@ -2,6 +2,16 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-06
+
+### Añadido
+- **Hasta 20 jugadores simultáneos** (web y Android TV) con 20 colores distintos y rejillas con scroll suave.
+- **Buscador instantáneo de municipios** para filtrar cualquiera de los 8.124 municipios de España al instante en TV y móvil.
+- **Nuevos modos de juego:** *El Precio Justo (sin pasarse)* (0 puntos si te pasas del precio real) y **Ronda Final x2** (doble puntuación en el último piso).
+- **Efectos de sonido en la TV (Web Audio API):** tic-tac en los últimos 5s, aviso al recibir apuesta, acorde de revelación y fanfarria en el podio (con botón *Sonido ON/OFF*).
+- **Reacciones en directo desde el móvil** durante la revelación (*¡Vaya robo!*, *¡Chollo!*, *¡Clavado!*, *Ni loco*) con burbujas flotantes en la TV.
+- **Humor inmobiliario en podio y premios:** *Especulador Supremo*, *Fondo Buitre Honorífico*, *Dedo de Arras*, *Inflador de Burbujas*, *El de "te doy 50k en mano"*, *Ciego de Ladrillo* e *Hipoteca a 99 años*.
+
 ## [1.1.0] - 2026-12-06
 
 ### Añadido

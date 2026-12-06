@@ -44,6 +44,9 @@
         <button type="button" class="btn btn-ghost btn-sm" id="btnOpenCastHelp">
           Chromecast / Tailscale
         </button>
+        <button type="button" class="btn btn-ghost btn-sm hidden" id="btnToggleSound" aria-label="Activar o silenciar sonidos">
+          Sonido: ON
+        </button>
         <button type="button" class="btn btn-ghost btn-sm hidden" id="btnFullscreen">
           Pantalla completa
         </button>
@@ -52,6 +55,8 @@
 
     <!-- BANNER DE ERRORES / AVISOS -->
     <div id="toastBanner" class="toast hidden" role="status" aria-live="polite"></div>
+    <!-- REACCIONES FLOTANTES EN TV -->
+    <div id="tvReactionsFeed" class="reactions-feed" aria-live="polite"></div>
 
     <!-- VISTA 1: PORTADA / SELECCIÓN DE ROL -->
     <main id="viewLanding" class="view view-landing">
@@ -130,6 +135,7 @@
             </div>
             <div class="field-row">
               <label for="tvSelectMunicipality">Municipio</label>
+              <input id="tvMuniFilter" type="search" class="muni-filter-input" placeholder="Buscar municipio (ej. Parla)..." autocomplete="off" />
               <select id="tvSelectMunicipality"></select>
             </div>
             <div class="field-row">
@@ -174,10 +180,25 @@
             Jugando en <strong>Madrid · Madrid Capital</strong> (Compra)
           </div>
 
-          <label class="checkbox-inline speed-toggle-row" for="tvSpeedBonus">
-            <input id="tvSpeedBonus" type="checkbox" checked />
-            <span><strong>Bonus velocidad:</strong> hasta +100 pts extra por responder más rápido (si aciertas dentro del 30%)</span>
-          </label>
+          <div class="game-rules-row">
+            <div class="field-row">
+              <label for="tvSelectGameMode">Modo de juego</label>
+              <select id="tvSelectGameMode">
+                <option value="classic">Clásico (más cercano gana)</option>
+                <option value="no_overbid">El Precio Justo (sin pasarse)</option>
+              </select>
+            </div>
+            <div class="rules-checks">
+              <label class="checkbox-inline" for="tvSpeedBonus">
+                <input id="tvSpeedBonus" type="checkbox" checked />
+                <span><strong>Bonus velocidad</strong> (+100 pts)</span>
+              </label>
+              <label class="checkbox-inline" for="tvFinalDouble">
+                <input id="tvFinalDouble" type="checkbox" checked />
+                <span><strong>Ronda Final x2</strong> (doble puntuación)</span>
+              </label>
+            </div>
+          </div>
 
           <div class="tv-lobby-cta">
             <button type="button" class="btn btn-primary btn-lg" id="btnTvStartGame">
@@ -364,6 +385,7 @@
           </div>
           <div class="field-row">
             <label for="mobSelectMunicipality">Municipio</label>
+            <input id="mobMuniFilter" type="search" class="muni-filter-input" placeholder="Buscar municipio..." autocomplete="off" />
             <select id="mobSelectMunicipality"></select>
           </div>
           <div class="field-row">
@@ -389,9 +411,20 @@
               </select>
             </div>
           </div>
+          <div class="field-row">
+            <label for="mobSelectGameMode">Modo de juego</label>
+            <select id="mobSelectGameMode">
+              <option value="classic">Clásico (más cercano)</option>
+              <option value="no_overbid">Sin pasarse (0 si te pasas)</option>
+            </select>
+          </div>
           <label class="checkbox-inline" for="mobSpeedBonus">
             <input id="mobSpeedBonus" type="checkbox" checked />
             <span>Bonus velocidad (+pts al más rápido)</span>
+          </label>
+          <label class="checkbox-inline" for="mobFinalDouble">
+            <input id="mobFinalDouble" type="checkbox" checked />
+            <span>Ronda Final x2</span>
           </label>
           <button type="button" class="btn btn-primary btn-lg" id="btnMobStartGame">
             Empezar partida en TV
@@ -507,6 +540,12 @@
         <span class="reveal-label">Precio real</span>
         <strong class="mob-real-price" id="mobRevealRealPrice">350.000 €</strong>
         <div class="mob-my-result" id="mobMyResultBox"></div>
+        <div class="mob-reactions-bar" id="mobReactionsBar">
+          <button type="button" class="react-btn" data-react="¡Vaya robo!">¡Vaya robo!</button>
+          <button type="button" class="react-btn" data-react="¡Chollo!">¡Chollo!</button>
+          <button type="button" class="react-btn" data-react="¡Clavado!">¡Clavado!</button>
+          <button type="button" class="react-btn" data-react="Ni loco">Ni loco</button>
+        </div>
         <button type="button" class="btn btn-primary btn-lg hidden" id="btnMobNextRound">
           Siguiente piso en TV
         </button>

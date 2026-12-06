@@ -40,7 +40,9 @@ class GameEngine {
         operation: initialSettings.operation || 'sale', // sale | rent
         roundsCount: Number(initialSettings.roundsCount) || 5,
         timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60,
-        speedBonus: initialSettings.speedBonus !== undefined ? Boolean(initialSettings.speedBonus) : true
+        speedBonus: initialSettings.speedBonus !== undefined ? Boolean(initialSettings.speedBonus) : true,
+        gameMode: initialSettings.gameMode === 'no_overbid' ? 'no_overbid' : 'classic',
+        finalDouble: initialSettings.finalDouble !== undefined ? Boolean(initialSettings.finalDouble) : true
       },
       players: [],
       deck: [],
@@ -97,6 +99,12 @@ class GameEngine {
     }
     if (partial.speedBonus !== undefined) {
       room.settings.speedBonus = Boolean(partial.speedBonus);
+    }
+    if (partial.gameMode === 'classic' || partial.gameMode === 'no_overbid') {
+      room.settings.gameMode = partial.gameMode;
+    }
+    if (partial.finalDouble !== undefined) {
+      room.settings.finalDouble = Boolean(partial.finalDouble);
     }
 
     this.broadcastRoom(room);
@@ -386,9 +394,20 @@ class GameEngine {
       const signedPct = (diff / realPrice) * 100;
       const responseSec = Number((g.elapsedMs / 1000).toFixed(1));
 
+      const isFinalDouble =
+        room.settings.finalDouble &&
+        room.deck.length >= 2 &&
+        room.currentRoundIndex === room.deck.length - 1;
+      const roundMultiplier = isFinalDouble ? 2 : 1;
+
+      const overbidZero = room.settings.gameMode === 'no_overbid' && diff > 0;
+
       let basePoints = 0;
       let badge = '';
-      if (errorPct <= 1) {
+      if (overbidZero) {
+        basePoints = 0;
+        badge = '¡Te pasaste! (Sin pasarse = 0)';
+      } else if (errorPct <= 1) {
         basePoints = 1000;
         badge = '¡CLAVADO! ¿Eres el dueño?';
       } else {
@@ -402,19 +421,21 @@ class GameEngine {
         else badge = 'Regateo agresivo';
       }
 
-      // Bonus de velocidad (solo si está activado y el acierto es razonable: <= 30% error)
+      // Bonus de velocidad (solo si está activado, no se pasó en modo sin pasarse y <= 30% error)
       let speedPoints = 0;
-      if (room.settings.speedBonus && errorPct <= 30) {
+      if (!overbidZero && room.settings.speedBonus && errorPct <= 30) {
         if (room.settings.timerSeconds > 0) {
           const remainingRatio = Math.max(0, 1 - g.elapsedMs / (room.settings.timerSeconds * 1000));
           speedPoints = Math.round(100 * Math.pow(remainingRatio, 1.2));
         } else {
-          // Sin límite de tiempo: bonus suave según rapidez (< 10s = +80, < 20s = +50, < 35s = +25)
           if (responseSec <= 10) speedPoints = 80;
           else if (responseSec <= 20) speedPoints = 50;
           else if (responseSec <= 35) speedPoints = 25;
         }
       }
+
+      basePoints *= roundMultiplier;
+      speedPoints *= roundMultiplier;
 
       p.stats.totalErrorPct += errorPct;
       p.stats.totalSignedPct += signedPct;
@@ -446,12 +467,18 @@ class GameEngine {
       };
     });
 
-    // Bonus +50 pts al ganador de la ronda cuando hay al menos 2 apuestas
-    const validEntries = entries.filter((e) => e.guess !== null).sort((a, b) => a.errorPct - b.errorPct);
+    // Bonus +50 pts al ganador de la ronda cuando hay al menos 2 apuestas válidas
+    const validEntries = entries
+      .filter((e) => e.guess !== null && !(room.settings.gameMode === 'no_overbid' && e.diff > 0))
+      .sort((a, b) => a.errorPct - b.errorPct);
+    const isFinalDouble =
+      room.settings.finalDouble &&
+      room.deck.length >= 2 &&
+      room.currentRoundIndex === room.deck.length - 1;
     if (validEntries.length >= 2) {
       const winner = validEntries[0];
-      winner.bonusPoints = 50;
-      winner.roundPoints += 50;
+      winner.bonusPoints = isFinalDouble ? 100 : 50;
+      winner.roundPoints += winner.bonusPoints;
       const wp = room.players.find((pl) => pl.id === winner.playerId);
       if (wp) wp.stats.roundsWon += 1;
     } else if (validEntries.length === 1) {
@@ -469,6 +496,7 @@ class GameEngine {
     room.lastRoundResults = {
       realPrice,
       pricePerM2: Math.round(realPrice / Math.max(listing.m2, 1)),
+      isFinalDouble,
       entries
     };
 

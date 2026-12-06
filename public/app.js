@@ -22,8 +22,51 @@
     lastCatastroData: null,
     neighborhoodCache: {},
     lastLoadedBarrioKey: null,
-    confettiPlayedFor: null
+    confettiPlayedFor: null,
+    soundEnabled: true,
+    audioCtx: null,
+    lastTickSec: null,
+    lastGuessedCount: 0,
+    lastPhase: null
   };
+
+  function playTone(freq, duration = 0.12, type = 'sine', gainVal = 0.08, delay = 0) {
+    if (!state.soundEnabled || state.role !== 'tv') return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!state.audioCtx) state.audioCtx = new Ctx();
+      if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+      const now = state.audioCtx.currentTime + delay;
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    } catch {
+      // Audio opcional
+    }
+  }
+
+  function playSoundCue(kind) {
+    if (kind === 'tick') playTone(880, 0.07, 'triangle', 0.06);
+    else if (kind === 'guess') playTone(660, 0.1, 'sine', 0.07);
+    else if (kind === 'reveal') {
+      playTone(523.25, 0.14, 'triangle', 0.08, 0);
+      playTone(659.25, 0.16, 'triangle', 0.08, 0.1);
+      playTone(783.99, 0.24, 'triangle', 0.09, 0.2);
+    } else if (kind === 'podium') {
+      playTone(523.25, 0.14, 'triangle', 0.09, 0);
+      playTone(659.25, 0.14, 'triangle', 0.09, 0.12);
+      playTone(783.99, 0.14, 'triangle', 0.09, 0.24);
+      playTone(1046.5, 0.36, 'triangle', 0.1, 0.36);
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -135,15 +178,21 @@
     }
   }
 
-  function populateMunicipalitySelect(selectEl, cityId, includeAll = true) {
+  function populateMunicipalitySelect(selectEl, cityId, includeAll = true, filterText = '') {
     const city = state.cities.find((c) => c.id === cityId) || state.cities[0];
     if (!city) return;
-    const allOpt = includeAll ? `<option value="all">Todos los municipios de ${city.name}</option>` : '';
+    const normFilter = String(filterText || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const list = normFilter
+      ? city.municipalities.filter((m) =>
+          m.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(normFilter)
+        )
+      : city.municipalities;
+    const allOpt = includeAll && !normFilter ? `<option value="all">Todos los municipios de ${city.name}</option>` : '';
     selectEl.innerHTML =
       allOpt +
-      city.municipalities
-        .map((m) => `<option value="${m.id}">${m.name}</option>`)
-        .join('');
+      (list.length
+        ? list.map((m) => `<option value="${m.id}">${m.name}</option>`).join('')
+        : '<option value="all">Sin coincidencias</option>');
   }
 
   function setupNetworkSelectors(net) {
@@ -197,6 +246,7 @@
     $('viewTV').classList.toggle('hidden', role !== 'tv');
     $('viewMobile').classList.toggle('hidden', role !== 'mobile');
     $('btnFullscreen').classList.toggle('hidden', role !== 'tv');
+    $('btnToggleSound').classList.toggle('hidden', role !== 'tv');
     $('topRoomBadge').classList.toggle('hidden', !state.roomCode);
     if (state.roomCode) $('topRoomCode').textContent = state.roomCode;
   }
@@ -281,6 +331,45 @@
 
   $('tvSelectTimer').addEventListener('change', (e) => {
     emitSettings({ timerSeconds: Number(e.target.value) });
+  });
+
+  $('btnToggleSound').addEventListener('click', () => {
+    state.soundEnabled = !state.soundEnabled;
+    $('btnToggleSound').textContent = state.soundEnabled ? 'Sonido: ON' : 'Sonido: OFF';
+    if (state.soundEnabled) playSoundCue('guess');
+  });
+
+  $('tvMuniFilter').addEventListener('input', (e) => {
+    const cityId = $('tvSelectCity').value;
+    populateMunicipalitySelect($('tvSelectMunicipality'), cityId, true, e.target.value);
+    const firstVal = $('tvSelectMunicipality').value;
+    if (firstVal && firstVal !== 'all') {
+      emitSettings({ municipalityId: firstVal, neighborhood: 'all' });
+      loadNeighborhoodsFor(cityId, firstVal, state.room?.settings.operation || 'sale', 'all');
+    }
+  });
+
+  $('mobMuniFilter').addEventListener('input', (e) => {
+    const cityId = $('mobSelectCity').value;
+    populateMunicipalitySelect($('mobSelectMunicipality'), cityId, true, e.target.value);
+    const firstVal = $('mobSelectMunicipality').value;
+    if (firstVal && firstVal !== 'all') {
+      emitSettings({ municipalityId: firstVal, neighborhood: 'all' });
+      loadNeighborhoodsFor(cityId, firstVal, state.room?.settings.operation || 'sale', 'all');
+    }
+  });
+
+  $('tvSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
+  $('mobSelectGameMode').addEventListener('change', (e) => emitSettings({ gameMode: e.target.value }));
+  $('tvFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
+  $('mobFinalDouble').addEventListener('change', (e) => emitSettings({ finalDouble: e.target.checked }));
+
+  $('mobReactionsBar').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-react]');
+    if (!btn || !state.roomCode || !state.playerId) return;
+    socket.emit('game:react', { code: state.roomCode, playerId: state.playerId, text: btn.dataset.react });
+    btn.disabled = true;
+    setTimeout(() => { btn.disabled = false; }, 1400);
   });
 
   $('tvSpeedBonus').addEventListener('change', (e) => {
@@ -724,6 +813,10 @@
       mobPill.textContent = `${secs}s`;
       tvPill.classList.toggle('urgent', secs <= 7);
       mobPill.classList.toggle('urgent', secs <= 7);
+      if (secs > 0 && secs <= 5 && state.lastTickSec !== secs) {
+        state.lastTickSec = secs;
+        playSoundCue('tick');
+      }
     };
     tick();
     state.timerInterval = setInterval(tick, 250);
@@ -755,11 +848,13 @@
     if (room.phase === 'lobby') {
       $('tvBigRoomCode').textContent = room.code;
       $('tvSelectCity').value = room.settings.cityId;
-      populateMunicipalitySelect($('tvSelectMunicipality'), room.settings.cityId, true);
+      populateMunicipalitySelect($('tvSelectMunicipality'), room.settings.cityId, true, $('tvMuniFilter').value);
       $('tvSelectMunicipality').value = room.settings.municipalityId;
       $('tvSelectRounds').value = String(room.settings.roundsCount);
       $('tvSelectTimer').value = String(room.settings.timerSeconds);
       $('tvSpeedBonus').checked = Boolean(room.settings.speedBonus);
+      $('tvSelectGameMode').value = room.settings.gameMode || 'classic';
+      $('tvFinalDouble').checked = Boolean(room.settings.finalDouble);
 
       [...$('tvOpGroup').querySelectorAll('[data-op]')].forEach((b) => {
         b.classList.toggle('active', b.dataset.op === room.settings.operation);
@@ -810,7 +905,11 @@
     if (room.phase === 'guessing' && room.currentListing) {
       const item = room.currentListing;
       const opText = item.operation === 'rent' ? 'Alquiler' : 'Compra';
-      $('tvRoundBadge').textContent = `Ronda ${room.roundNumber} / ${room.totalRounds}`;
+      const isFinalDouble =
+        room.settings.finalDouble &&
+        room.totalRounds >= 2 &&
+        room.roundNumber === room.totalRounds;
+      $('tvRoundBadge').textContent = `Ronda ${room.roundNumber} / ${room.totalRounds}${isFinalDouble ? ' · FINAL x2' : ''}`;
       $('tvRoundZone').textContent = `${item.cityName || room.settings.cityName} · ${item.municipalityName}`;
       $('tvSourceBadge').textContent = item.sourceLabel || 'Mercado España';
       $('tvSourceBadge').classList.toggle('real', item.source !== 'mercado-es');
@@ -869,7 +968,9 @@
       const op = item.operation;
 
       setImgWithFallback($('tvRevealPhoto'), item.photos?.[0], item.title);
-      $('tvRevealLabel').textContent = op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta';
+      $('tvRevealLabel').textContent =
+        (op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta') +
+        (res.isFinalDouble ? ' · RONDA FINAL x2' : '');
       $('tvRevealPrice').textContent = formatEuro(res.realPrice, op);
       $('tvRevealPerM2').textContent = op === 'rent' ? `${res.pricePerM2} €/m²·mes` : `${res.pricePerM2.toLocaleString('es-ES')} €/m²`;
       $('tvRevealTitle').textContent = `${item.title} (${item.m2} m²)`;
@@ -1107,11 +1208,13 @@
       $('mobWaitingHostMsg').classList.toggle('hidden', me.isController);
       if (me.isController) {
         $('mobSelectCity').value = room.settings.cityId;
-        populateMunicipalitySelect($('mobSelectMunicipality'), room.settings.cityId, true);
+        populateMunicipalitySelect($('mobSelectMunicipality'), room.settings.cityId, true, $('mobMuniFilter').value);
         $('mobSelectMunicipality').value = room.settings.municipalityId;
         $('mobSelectOp').value = room.settings.operation;
         $('mobSelectRounds').value = String(room.settings.roundsCount);
         $('mobSpeedBonus').checked = Boolean(room.settings.speedBonus);
+        $('mobSelectGameMode').value = room.settings.gameMode || 'classic';
+        $('mobFinalDouble').checked = Boolean(room.settings.finalDouble);
         const bKey = `${room.settings.cityId}|${room.settings.municipalityId}|${room.settings.operation}`;
         if (state.lastLoadedBarrioKey !== bKey) {
           state.lastLoadedBarrioKey = bKey;
@@ -1514,8 +1617,34 @@
 
   // --- EVENTOS SOCKET.IO ---
   socket.on('room:state', (roomState) => {
+    const prevPhase = state.lastPhase;
+    const prevGuessed = state.lastGuessedCount;
+    const nextGuessed = (roomState.players || []).filter((p) => p.hasGuessed).length;
+
     state.room = roomState;
+    state.lastPhase = roomState.phase;
+    state.lastGuessedCount = nextGuessed;
+
+    if (state.role === 'tv') {
+      if (roomState.phase === 'guessing' && prevPhase === 'guessing' && nextGuessed > prevGuessed) {
+        playSoundCue('guess');
+      } else if (roomState.phase === 'reveal' && prevPhase !== 'reveal') {
+        playSoundCue('reveal');
+      } else if (roomState.phase === 'finished' && prevPhase !== 'finished') {
+        playSoundCue('podium');
+      }
+    }
     renderRoom();
+  });
+
+  socket.on('room:reaction', ({ name, color, text }) => {
+    if (state.role !== 'tv') return;
+    const feed = $('tvReactionsFeed');
+    const el = document.createElement('div');
+    el.className = 'reaction-bubble';
+    el.innerHTML = `<span class="player-dot" style="background:${color}"></span><span><strong>${escapeHtml(name)}:</strong> ${escapeHtml(text)}</span>`;
+    feed.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
   });
 
   socket.on('connect', () => {

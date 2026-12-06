@@ -260,6 +260,20 @@ io.on('connection', (socket) => {
     engine.setPhotoIndex(code, index);
   });
 
+  socket.on('game:react', ({ code, playerId, text }) => {
+    const room = engine.getRoom(code);
+    if (!room) return;
+    const p = room.players.find((pl) => pl.id === playerId);
+    const cleanText = String(text || '').trim().slice(0, 32);
+    if (!p || !cleanText) return;
+    io.to(room.code).emit('room:reaction', {
+      id: `${Date.now()}-${Math.random()}`,
+      name: p.name,
+      color: p.color,
+      text: cleanText
+    });
+  });
+
   socket.on('disconnect', () => {
     engine.handleDisconnect(socket.id);
   });

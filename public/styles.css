@@ -446,6 +446,78 @@ textarea {
   margin-bottom: 16px;
 }
 
+.muni-filter-input {
+  min-height: 36px !important;
+  padding: 6px 10px !important;
+  font-size: 0.86rem !important;
+  margin-bottom: 4px;
+  background: #fafaf7 !important;
+}
+
+.game-rules-row {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.rules-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reactions-feed {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 80;
+  pointer-events: none;
+}
+
+.reaction-bubble {
+  background: var(--ink);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  animation: reactPop 0.25s ease-out;
+}
+
+@keyframes reactPop {
+  from { opacity: 0; transform: translateY(12px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.mob-reactions-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.react-btn {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  font-weight: 800;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.react-btn:active {
+  background: var(--lime);
+}
+
 .alerts-bar {
   display: flex;
   flex-wrap: wrap;
