@@ -3,8 +3,13 @@ const { loadCustomListings, fetchFromOfficialIdealistaApi, hasOfficialApiKeys } 
 const { fetchLiveFotocasaListings } = require('./fotocasaService');
 const { findLocation } = require('./spainLocations');
 
-const MAX_PLAYERS = 6;
-const PLAYER_COLORS = ['#B62682', '#1D4ED8', '#0F766E', '#C2410C', '#6D28D9', '#B45309'];
+const MAX_PLAYERS = 20;
+const PLAYER_COLORS = [
+  '#B62682', '#1D4ED8', '#0F766E', '#C2410C', '#6D28D9',
+  '#B45309', '#BE123C', '#0369A1', '#15803D', '#7E22CE',
+  '#DC2626', '#0E7490', '#4D7C0F', '#A21CAF', '#EA580C',
+  '#2563EB', '#047857', '#9333EA', '#CA8A04', '#E11D48'
+];
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 class GameEngine {

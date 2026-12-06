@@ -13,8 +13,13 @@ class GameEngine(
     private val onBroadcast: (roomCode: String, state: Map<String, Any?>) -> Unit
 ) {
     companion object {
-        const val MAX_PLAYERS = 6
-        private val COLORS = listOf("#B62682", "#1D4ED8", "#0F766E", "#C2410C", "#6D28D9", "#B45309")
+        const val MAX_PLAYERS = 20
+        private val COLORS = listOf(
+            "#B62682", "#1D4ED8", "#0F766E", "#C2410C", "#6D28D9",
+            "#B45309", "#BE123C", "#0369A1", "#15803D", "#7E22CE",
+            "#DC2626", "#0E7490", "#4D7C0F", "#A21CAF", "#EA580C",
+            "#2563EB", "#047857", "#9333EA", "#CA8A04", "#E11D48"
+        )
         private const val CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     }
 

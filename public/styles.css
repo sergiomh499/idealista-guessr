@@ -605,8 +605,10 @@ textarea {
 
 .slots-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
 }
 
 .player-slot {
@@ -920,8 +922,10 @@ textarea {
 
 .live-players-list {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
   gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
 }
 
 .live-player-item {
@@ -1051,6 +1055,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 .result-row {
@@ -1094,6 +1100,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  max-height: 410px;
+  overflow-y: auto;
 }
 
 .standing-row {

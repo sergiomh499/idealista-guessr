@@ -781,12 +781,13 @@
       $('btnTvStartGame').disabled = room.players.length === 0;
       $('tvStartHint').textContent =
         room.players.length === 0
-          ? 'Se necesita al menos 1 jugador conectado desde su móvil (máximo 6).'
+          ? `Se necesita al menos 1 jugador conectado desde su móvil (hasta ${room.maxPlayers} jugadores).`
           : 'Todo listo. Pulsa para lanzar el primer piso.';
 
-      // 6 huecos
+      // Mostrar jugadores conectados + hasta 2 huecos libres visibles (soporta hasta 20 sin saturar)
       const slotsHtml = [];
-      for (let i = 0; i < room.maxPlayers; i++) {
+      const visibleSlots = Math.min(room.maxPlayers, Math.max(4, room.players.length + 2));
+      for (let i = 0; i < visibleSlots; i++) {
         const p = room.players[i];
         if (p) {
           slotsHtml.push(`
