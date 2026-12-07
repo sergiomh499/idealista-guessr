@@ -148,6 +148,10 @@ app.delete('/api/leaderboard', (_req, res) => {
   res.json(resetLeaderboard());
 });
 
+app.get('/api/app-update', (_req, res) => {
+  res.json({ supported: false, updateAvailable: false });
+});
+
 app.post('/api/catastro/lookup', async (req, res) => {
   try {
     const { query, refCat, operation, m2Override, extras } = req.body || {};

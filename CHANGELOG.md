@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-07
+
+### Añadido
+- **Auto-actualizador integrado en la app de Android TV (`AppUpdater.kt`):** comprueba automáticamente GitHub Releases al iniciar, muestra un aviso en pantalla cuando hay una nueva versión disponible, descarga el `.apk` con progreso en directo y abre el instalador nativo del sistema mediante `FileProvider`.
+
 ## [1.4.0] - 2026-12-06
 
 ### Añadido

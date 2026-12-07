@@ -1823,6 +1823,72 @@ function io() {
     }
   }
 
+  // --- COMPROBACIÓN DE ACTUALIZACIONES (ANDROID TV) ---
+  let updatePollHandle = null;
+
+  async function checkAppUpdate(force = true) {
+    try {
+      const data = await fetch(`/api/app-update${force ? '?force=1' : ''}`).then((r) => r.json());
+      if (!data || !data.supported) return;
+      renderUpdateBanner(data);
+    } catch {
+      // Silencioso fuera de Android TV
+    }
+  }
+
+  function renderUpdateBanner(data) {
+    const banner = $('updateBanner');
+    const titleEl = $('updateBannerTitle');
+    const subEl = $('updateBannerSub');
+    const btn = $('btnInstallUpdate');
+
+    if (!data.updateAvailable && data.state !== 'downloading' && data.state !== 'installing') {
+      banner.classList.add('hidden');
+      return;
+    }
+
+    banner.classList.remove('hidden');
+    titleEl.textContent = `Nueva versión de Tasador disponible: v${data.latestVersion} (actual: v${data.currentVersion})`;
+
+    if (data.state === 'downloading') {
+      subEl.textContent = `Descargando actualización... ${data.progress || 0}%`;
+      btn.disabled = true;
+      btn.textContent = `Descargando ${data.progress || 0}%`;
+    } else if (data.state === 'installing') {
+      subEl.textContent = 'Descarga completa. Confirma la instalación en la pantalla de tu TV.';
+      btn.disabled = false;
+      btn.textContent = 'Abrir instalador de nuevo';
+      clearInterval(updatePollHandle);
+    } else if (data.state === 'error' && data.error) {
+      subEl.textContent = data.error;
+      btn.disabled = false;
+      btn.textContent = 'Reintentar actualización';
+      clearInterval(updatePollHandle);
+    } else {
+      subEl.textContent = 'Pulsa para descargar e instalar la nueva versión directamente en tu Android TV.';
+      btn.disabled = false;
+      btn.textContent = `Actualizar a v${data.latestVersion}`;
+    }
+  }
+
+  $('btnInstallUpdate').addEventListener('click', async () => {
+    $('btnInstallUpdate').disabled = true;
+    $('btnInstallUpdate').textContent = 'Iniciando descarga...';
+    try {
+      await fetch('/api/app-update/install', { method: 'POST' });
+      clearInterval(updatePollHandle);
+      updatePollHandle = setInterval(() => checkAppUpdate(false), 700);
+    } catch {
+      showToast('No se pudo iniciar la actualización.');
+      $('btnInstallUpdate').disabled = false;
+    }
+  });
+
+  $('btnDismissUpdate').addEventListener('click', () => {
+    $('updateBanner').classList.add('hidden');
+    clearInterval(updatePollHandle);
+  });
+
   loadInitialData();
   handleDeepLink();
 
@@ -1837,4 +1903,5 @@ function io() {
     waitAndCreate();
   }
 
+  setTimeout(() => checkAppUpdate(true), 2200);
 })();

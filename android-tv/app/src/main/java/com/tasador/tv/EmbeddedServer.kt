@@ -36,6 +36,7 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
     }
 
     private val fotocasa by lazy { FotocasaClient(cities) }
+    private val updater by lazy { AppUpdater(context) }
     private val engine by lazy {
         GameEngine(fotocasa) { roomCode, state ->
             val payload = gson.toJson(mapOf("type" to "room:state", "state" to state))
@@ -86,6 +87,17 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
 
                 get("/api/leaderboard") {
                     call.respondText(gson.toJson(mapOf("gamesTotal" to 0, "players" to emptyList<Any>())), ContentType.Application.Json)
+                }
+
+                get("/api/app-update") {
+                    val force = call.request.queryParameters["force"] == "1"
+                    val st = if (force) updater.checkForUpdate() else updater.getStatus()
+                    call.respondText(gson.toJson(st), ContentType.Application.Json)
+                }
+
+                post("/api/app-update/install") {
+                    scope.launch { updater.downloadAndInstall() }
+                    call.respondText(gson.toJson(mapOf("ok" to true, "state" to "downloading")), ContentType.Application.Json)
                 }
 
                 get("/api/network-info") {

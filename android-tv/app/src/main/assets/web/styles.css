@@ -225,6 +225,41 @@ a:focus-visible {
   background: var(--surface-alt);
 }
 
+/* BANNER DE ACTUALIZACIÓN */
+.update-banner {
+  background: var(--ink);
+  color: #ffffff;
+  padding: 12px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  border-bottom: 3px solid var(--accent);
+}
+
+.update-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.update-banner-text strong {
+  color: var(--lime);
+  font-size: 0.96rem;
+}
+
+.update-banner-text span {
+  font-size: 0.84rem;
+  opacity: 0.9;
+}
+
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* TOAST */
 .toast {
   position: fixed;
