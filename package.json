@@ -1,6 +1,6 @@
 {
   "name": "tasador",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Tasador: juego web multijugador (TV/Chromecast + móviles) para adivinar precios reales de viviendas en España con Fotocasa, Catastro y tasación AVM",
   "license": "MIT",
   "repository": {

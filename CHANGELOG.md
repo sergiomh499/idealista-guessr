@@ -2,6 +2,11 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] - 2026-12-07
+
+### Corregido
+- **Android TV 1080p (`960×540` CSS px) 100% en una sola vista sin scroll:** reglas `body.android-tv` movidas al final de la hoja de estilos para no activar nunca el breakpoint móvil, foco inicial directo en *Provincia* (logo excluido del foco), chips táctiles para los toggles y ajuste limpio de Lobby, Ronda, Revelación y Podio.
+
 ## [1.8.0] - 2026-12-07
 
 ### Mejorado

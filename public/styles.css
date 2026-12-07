@@ -576,216 +576,7 @@ textarea {
   background: var(--lime);
 }
 
-/* ==========================================
-   MODO ANDROID TV (10-FOOT UI · ANTI-SLOP)
-   ========================================== */
-body.android-tv {
-  font-size: 17px;
-  background: #f2f2ec;
-  overflow: hidden;
-}
-
-body.android-tv .topbar {
-  padding: 8px 28px;
-  min-height: 58px;
-}
-
-body.android-tv #btnOpenImport,
-body.android-tv #btnOpenCastHelp,
-body.android-tv #btnOpenCatastro,
-body.android-tv #btnFullscreen,
-body.android-tv .qr-url-selector,
-body.android-tv #btnCopyJoinUrl,
-body.android-tv .muni-filter-input,
-body.android-tv .helper-note {
-  display: none !important;
-}
-
-body.android-tv .view {
-  max-width: 100%;
-  padding: 16px 28px;
-  height: calc(100vh - 58px);
-  overflow: hidden;
-}
-
-body.android-tv .tv-lobby {
-  height: 100%;
-  grid-template-columns: 1.25fr 0.85fr;
-  gap: 22px;
-  align-items: stretch;
-}
-
-body.android-tv .tv-lobby-config,
-body.android-tv .tv-lobby-join {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 22px 24px;
-  border-radius: 14px;
-  box-shadow: none;
-}
-
-body.android-tv select,
-body.android-tv .seg-btn {
-  min-height: 48px;
-  font-size: 1rem;
-  font-weight: 700;
-}
-
-body.android-tv .btn-lg {
-  min-height: 56px;
-  font-size: 1.12rem;
-}
-
-body.android-tv .qr-box {
-  grid-template-columns: 196px 1fr;
-  gap: 18px;
-  margin-bottom: 14px;
-}
-
-body.android-tv .qr-image-wrap {
-  width: 196px;
-  height: 196px;
-  padding: 10px;
-}
-
-body.android-tv .big-code-block strong {
-  font-size: 2.5rem;
-}
-
-body.android-tv .slots-grid {
-  max-height: 230px;
-}
-
-/* Ronda TV sin scroll vertical */
-body.android-tv .tv-round {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-body.android-tv .tv-round-grid {
-  flex: 1;
-  min-height: 0;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 18px;
-  align-items: stretch;
-}
-
-body.android-tv .gallery-panel-col {
-  min-height: 0;
-  gap: 10px;
-}
-
-body.android-tv .gallery-stage {
-  aspect-ratio: auto;
-  height: 46vh;
-}
-
-body.android-tv .map-box-tv {
-  height: 22vh;
-}
-
-body.android-tv .listing-panel {
-  min-height: 0;
-  overflow: hidden;
-}
-
-body.android-tv .listing-desc {
-  -webkit-line-clamp: 2;
-}
-
-/* Foco arquitectónico limpio para TV (sin glow neón) */
-body.android-tv .tv-focused,
-body.android-tv button:focus,
-body.android-tv select:focus,
-body.android-tv input:focus {
-  outline: 4px solid var(--accent) !important;
-  outline-offset: 2px !important;
-  box-shadow: 0 6px 18px rgba(27, 30, 35, 0.2) !important;
-  transform: scale(1.02);
-  transition: transform 0.1s ease;
-  position: relative;
-  z-index: 20;
-}
-
-/* Selector 2 columnas para mando Android TV */
-.tv-picker-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(27, 30, 35, 0.82);
-  z-index: 200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.tv-picker-panel {
-  background: var(--surface);
-  border: 2px solid var(--ink);
-  border-radius: 16px;
-  width: min(92vw, 860px);
-  max-height: 84vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 22px 24px;
-  gap: 14px;
-}
-
-.tv-picker-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.tv-picker-head h3 {
-  margin: 0;
-  font-size: 1.4rem;
-}
-
-.tv-picker-hint {
-  font-size: 0.88rem;
-  font-weight: 700;
-  color: var(--ink-muted);
-}
-
-.tv-picker-list {
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 4px;
-}
-
-.tv-picker-item {
-  width: 100%;
-  text-align: left;
-  padding: 13px 16px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--surface-alt);
-  font-size: 1.02rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tv-picker-item.selected {
-  background: var(--lime);
-  border-color: #bfd635;
-}
-
-.tv-picker-item.tv-focused {
-  background: var(--ink) !important;
-  color: var(--lime) !important;
-  border-color: var(--accent) !important;
-  outline: 3px solid var(--accent) !important;
-}
+/* MODO ANDROID TV MOVED TO BOTTOM OF FILE TO OVERRIDE MEDIA QUERIES */
 
 .alerts-bar {
   display: flex;
@@ -2419,4 +2210,511 @@ body.android-tv input:focus {
   .qr-image-wrap {
     margin: 0 auto;
   }
+}
+
+/* =====================================================
+   MODO ANDROID TV (960x540 / 1280x720 · ZERO SCROLL)
+   Colocado al final para ganar siempre a @media (max-width: 980px)
+   ===================================================== */
+body.android-tv {
+  font-size: 14px;
+  background: #f2f2ec;
+  overflow: hidden;
+  height: 100vh;
+}
+
+body.android-tv .app-shell {
+  height: 100vh;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+body.android-tv .topbar {
+  padding: 4px 18px;
+  min-height: 46px;
+  flex-wrap: nowrap;
+}
+
+body.android-tv .brand-mark-svg {
+  width: 30px;
+  height: 30px;
+}
+
+body.android-tv .brand-text strong {
+  font-size: 1.05rem;
+}
+
+body.android-tv .brand-text small {
+  font-size: 0.65rem;
+}
+
+body.android-tv #btnOpenImport,
+body.android-tv #btnOpenCastHelp,
+body.android-tv #btnOpenCatastro,
+body.android-tv #btnFullscreen,
+body.android-tv .qr-url-selector,
+body.android-tv #btnCopyJoinUrl,
+body.android-tv .muni-filter-input,
+body.android-tv .helper-note {
+  display: none !important;
+}
+
+body.android-tv .view {
+  max-width: 100%;
+  padding: 10px 18px;
+  height: calc(100vh - 46px);
+  overflow: hidden;
+}
+
+body.android-tv .card {
+  padding: 12px 14px;
+}
+
+body.android-tv .card-head {
+  margin-bottom: 8px;
+}
+
+body.android-tv .card-head h2,
+body.android-tv .card-head h3 {
+  font-size: 1rem;
+}
+
+/* LOBBY TV 2 COLUMNAS SIEMPRE SIN SCROLL */
+body.android-tv .tv-lobby {
+  height: 100%;
+  display: grid !important;
+  grid-template-columns: 1.28fr 0.85fr !important;
+  gap: 14px;
+  align-items: stretch;
+}
+
+body.android-tv .tv-lobby-config,
+body.android-tv .tv-lobby-join {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body.android-tv .location-picker-grid,
+body.android-tv .location-picker-3 {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr 1fr !important;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+body.android-tv .settings-row {
+  display: grid !important;
+  grid-template-columns: 1.4fr 0.8fr 0.8fr !important;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+body.android-tv .game-rules-row {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+body.android-tv .field-row {
+  gap: 3px;
+}
+
+body.android-tv .field-row label {
+  font-size: 0.74rem;
+}
+
+body.android-tv select,
+body.android-tv .seg-btn {
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+body.android-tv .segmented {
+  padding: 3px;
+}
+
+body.android-tv .zone-summary {
+  padding: 7px 10px;
+  font-size: 0.84rem;
+  margin-bottom: 8px;
+}
+
+body.android-tv .rules-checks-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+body.android-tv .rules-checks-inline .checkbox-inline {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  min-height: 34px;
+  font-size: 0.78rem;
+}
+
+body.android-tv .btn-lg {
+  min-height: 44px;
+  font-size: 0.98rem;
+}
+
+body.android-tv .qr-box {
+  display: grid !important;
+  grid-template-columns: 146px 1fr !important;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+body.android-tv .qr-image-wrap {
+  width: 146px;
+  height: 146px;
+  padding: 6px;
+  margin: 0;
+}
+
+body.android-tv .big-code-block {
+  padding: 8px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+body.android-tv .big-code-block strong {
+  font-size: 1.85rem;
+  line-height: 1.05;
+}
+
+body.android-tv .slots-grid {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 6px;
+  max-height: 225px;
+}
+
+body.android-tv .player-slot {
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+
+/* RONDA TV SIN SCROLL */
+body.android-tv .tv-round {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.android-tv .round-topbar {
+  margin-bottom: 8px;
+}
+
+body.android-tv .tv-round-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid !important;
+  grid-template-columns: 1.45fr 1fr !important;
+  gap: 12px;
+  align-items: stretch;
+}
+
+body.android-tv .tv-duel-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 12px;
+  margin-bottom: 0;
+}
+
+body.android-tv .duel-photo-wrap {
+  aspect-ratio: auto;
+  height: 42vh;
+}
+
+body.android-tv .gallery-panel-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+body.android-tv .gallery-panel {
+  padding: 8px;
+  flex: 1.5;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.android-tv .gallery-stage {
+  aspect-ratio: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+body.android-tv .gallery-thumbs {
+  margin-top: 6px;
+}
+
+body.android-tv .gallery-thumb {
+  width: 60px;
+  height: 38px;
+}
+
+body.android-tv .tv-map-card {
+  padding: 8px 10px;
+  flex: 0.85;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.android-tv .map-box-tv {
+  flex: 1;
+  height: auto;
+  min-height: 100px;
+}
+
+body.android-tv .listing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body.android-tv .listing-info-card h2 {
+  font-size: 1.12rem;
+}
+
+body.android-tv .listing-subtitle {
+  margin-bottom: 8px;
+  font-size: 0.84rem;
+}
+
+body.android-tv .specs-bar {
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+body.android-tv .spec-cell {
+  padding: 6px 4px;
+}
+
+body.android-tv .spec-cell strong {
+  font-size: 0.92rem;
+}
+
+body.android-tv .listing-desc {
+  font-size: 0.8rem;
+  -webkit-line-clamp: 2;
+}
+
+body.android-tv .live-players-card {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* REVELACIÓN Y PODIO SIN SCROLL EN TV */
+body.android-tv .tv-reveal {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+body.android-tv .reveal-hero {
+  display: grid !important;
+  grid-template-columns: 110px 1fr auto !important;
+  gap: 14px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+}
+
+body.android-tv .reveal-photo-mini {
+  width: 110px;
+  height: 74px;
+}
+
+body.android-tv .reveal-price {
+  font-size: 2.15rem;
+}
+
+body.android-tv .reveal-body-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid !important;
+  grid-template-columns: 1.35fr 0.95fr !important;
+  gap: 12px;
+}
+
+body.android-tv .tv-finished {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+body.android-tv .podium-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 12px 18px;
+}
+
+body.android-tv .podium-header h2 {
+  font-size: 1.35rem;
+}
+
+body.android-tv .podium-subtitle {
+  margin: 2px 0 8px;
+  font-size: 0.85rem;
+}
+
+body.android-tv .podium-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, 1fr) !important;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+body.android-tv .podium-place {
+  min-height: 140px !important;
+  padding: 8px 10px;
+}
+
+body.android-tv .podium-place.first {
+  min-height: 165px !important;
+}
+
+body.android-tv .mini-char-wrap {
+  width: 54px !important;
+  height: 54px !important;
+}
+
+body.android-tv .awards-section {
+  margin-bottom: 8px;
+}
+
+body.android-tv .awards-grid {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px;
+}
+
+body.android-tv .award-card {
+  padding: 7px 10px;
+}
+
+body.android-tv .market-stats-bar {
+  display: grid !important;
+  grid-template-columns: repeat(3, 1fr) !important;
+  margin-bottom: 8px;
+}
+
+body.android-tv .podium-actions {
+  margin-top: 6px;
+}
+
+/* Foco arquitectónico limpio para TV */
+body.android-tv .tv-focused,
+body.android-tv button:focus,
+body.android-tv select:focus,
+body.android-tv input:focus {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 5px 14px rgba(27, 30, 35, 0.22) !important;
+  transform: scale(1.02);
+  transition: transform 0.1s ease;
+  position: relative;
+  z-index: 20;
+}
+
+/* Selector 2 columnas para mando Android TV */
+.tv-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 30, 35, 0.84);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.tv-picker-panel {
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  width: min(92vw, 820px);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 16px 20px;
+  gap: 10px;
+}
+
+.tv-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tv-picker-head h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.tv-picker-hint {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.tv-picker-list {
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+}
+
+.tv-picker-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 0.94rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tv-picker-item.selected {
+  background: var(--lime);
+  border-color: #bfd635;
+}
+
+.tv-picker-item.tv-focused {
+  background: var(--ink) !important;
+  color: var(--lime) !important;
+  border-color: var(--accent) !important;
+  outline: 3px solid var(--accent) !important;
 }

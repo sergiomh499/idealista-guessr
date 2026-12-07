@@ -2063,7 +2063,9 @@
     const openDialog = document.querySelector('dialog[open]');
     const root = openDialog || document.body;
     const selector = 'button:not(:disabled), select:not(:disabled), input[type="checkbox"]:not(:disabled), a[href]';
-    return [...root.querySelectorAll(selector)].filter(isElementVisible);
+    return [...root.querySelectorAll(selector)]
+      .filter((el) => !(isAndroidTv && el.id === 'btnHome'))
+      .filter(isElementVisible);
   }
 
   function setTvFocus(el) {
@@ -2250,8 +2252,24 @@
 
   loadInitialData();
   handleDeepLink();
+  if (isAndroidTv) {
+    const waitAndAutoCreate = () => {
+      if (state.cities.length > 0 && state.networkInfo) {
+        $('btnCreateRoom')?.click();
+        setTimeout(() => {
+          const startTarget = $('tvSelectCity') || $('btnTvStartGame');
+          if (startTarget) setTvFocus(startTarget);
+        }, 700);
+      } else {
+        setTimeout(waitAndAutoCreate, 200);
+      }
+    };
+    waitAndAutoCreate();
+  }
   setTimeout(() => {
     checkAppUpdate(true);
-    if (isAndroidTv) moveTvSpatialFocus('down');
+    if (isAndroidTv && (!tvFocusedEl || !isElementVisible(tvFocusedEl))) {
+      moveTvSpatialFocus('down');
+    }
   }, 2200);
 })();

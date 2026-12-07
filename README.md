@@ -6,7 +6,7 @@
 
 **Juego web multijugador (TV / Chromecast + hasta 6 móviles) para adivinar precios reales de viviendas en España**
 
-![Version](https://img.shields.io/badge/Versión-v1.8.0-1B1E23)
+![Version](https://img.shields.io/badge/Versión-v1.8.1-1B1E23)
 ![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-Tiempo%20Real-010101?logo=socket.io&logoColor=white)
 ![Leaflet](https://img.shields.io/badge/Mapa-Leaflet%20%2B%20OSM-199900?logo=leaflet&logoColor=white)
