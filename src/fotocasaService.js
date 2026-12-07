@@ -208,8 +208,44 @@ async function fetchFotocasaPage(combinedLocationIds, operation, pageNumber = 1)
   return data;
 }
 
+// Catálogo de respaldo de barrios oficiales para ciudades principales (se fusiona con los detectados en vivo)
+const KNOWN_BARRIOS = {
+  28079: [
+    'Acacias', 'Almagro', 'Aluche', 'Aravaca', 'Arganzuela', 'Argüelles', 'Barajas', 'Barrio de Salamanca',
+    'Batán', 'Bellas Vistas', 'Berruguete', 'Butarque', 'Campamento', 'Canillas', 'Carabanchel', 'Castellana',
+    'Castillejos', 'Centro', 'Chamartín', 'Chamberí', 'Chueca', 'Ciudad Lineal', 'Comillas', 'Concepción',
+    'Cortes', 'Cuatro Caminos', 'Delicias', 'El Cañaveral', 'El Pardo', 'El Viso', 'Embajadores', 'Ensanche de Vallecas',
+    'Estrella', 'Fuencarral', 'Fuente del Berro', 'Gaztambide', 'Goya', 'Guindalera', 'Hispanoamérica', 'Hortaleza',
+    'Ibiza', 'Imperial', 'Jerónimos', 'Justicia', 'La Latina', 'Las Tablas', 'Lavapiés', 'Legazpi', 'Lista',
+    'Malasaña', 'Mirasierra', 'Moncloa', 'Montecarmelo', 'Moratalaz', 'Nueva España', 'Numancia', 'Opañel',
+    'Pacífico', 'Palacio', 'Palos de la Frontera', 'Pau de Carabanchel', 'Peñagrande', 'Pilar', 'Pinar del Rey',
+    'Prosperidad', 'Puente de Vallecas', 'Puerta del Ángel', 'Quintana', 'Recoletos', 'Retiro', 'Ríos Rosas',
+    'San Blas', 'San Diego', 'Sanchinarro', 'Santa Eugenia', 'Sol', 'Tetuán', 'Trafalgar', 'Universidad',
+    'Usera', 'Valdebebas', 'Valdebernardo', 'Valdemarin', 'Valdezarza', 'Vallehermoso', 'Ventas', 'Vicálvaro',
+    'Villa de Vallecas', 'Villaverde', 'Vista Alegre'
+  ],
+  28106: [
+    'Calle Pinto - San Roque', 'Centro', 'El Nido - Las Fuentes', 'Fuentebella - San Félix - El Leguario',
+    'La Ermita', 'La Laguna', 'Las Américas', 'Parla Este', 'Parque Inlasa', 'Pintores - Ferial',
+    'Pryconsa', 'Reyes', 'Villayuventus - Renfe'
+  ],
+  8019: [
+    'Barceloneta', 'Camp d\'en Grassot', 'Ciutat Vella', 'Clot', 'Diagonal Mar', 'DreTa de l\'Eixample',
+    'Eixample', 'El Born', 'El Carmel', 'El Gòtic', 'El Raval', 'Fort Pienc', 'Gràcia', 'Guinardó',
+    'Horta', 'Hostafrancs', 'La Marina', 'La Sagrera', 'Les Corts', 'Les Tres Torres', 'Navas', 'Nou Barris',
+    'Pedralbes', 'Poble Sec', 'Poblenou', 'Putxet', 'Sagrada Família', 'Sant Andreu', 'Sant Antoni',
+    'Sant Gervasi', 'Sant Martí', 'Sants', 'Sarrià', 'Vallcarca', 'Vila Olímpica'
+  ],
+  46250: [
+    'Abastos', 'Algirós', 'Arrancapins', 'Benicalap', 'Benimaclet', 'Benimàmet', 'Cabanyal', 'Camins al Grau',
+    'Campanar', 'Ciutat Vella', 'El Botànic', 'El Carmen', 'Extramurs', 'Jesús', 'La Petxina', 'La Saidia',
+    'L\'Eixample', 'Malvarrosa', 'Mestalla', 'Monteolivete', 'Nou Campanar', 'Orriols', 'Patraix', 'Penya-Roja',
+    'Pla del Real', 'Pla del Remei', 'Quatre Carreres', 'Ruzafa', 'San Pau', 'Torrefiel'
+  ]
+};
+
 async function fetchNeighborhoodsForMunicipality({ cityId, municipalityId, operation = 'sale' }) {
-  const { city, municipality } = findLocation(cityId, municipalityId);
+  const { municipality } = findLocation(cityId, municipalityId);
   if (!municipality || !municipality.ineCode) {
     return [];
   }
@@ -217,36 +253,40 @@ async function fetchNeighborhoodsForMunicipality({ cityId, municipalityId, opera
   const combinedLocationIds = `724,0,0,0,0,${municipality.ineCode},0,0,0`;
   const barrioMap = new Map();
 
-  for (const page of [1, 2]) {
-    try {
-      const data = await fetchFotocasaPage(combinedLocationIds, operation, page);
-      const estates = Array.isArray(data.realEstates) ? data.realEstates : [];
-      for (const raw of estates) {
-        const loc = raw.address?.location || {};
-        const name = (loc.level8 || loc.level7 || '').trim();
-        if (!name || name.toLowerCase() === municipality.name.toLowerCase()) continue;
+  // Precargar barrios conocidos del municipio si existen
+  const known = KNOWN_BARRIOS[municipality.ineCode] || [];
+  for (const name of known) {
+    barrioMap.set(name.toLowerCase(), { name, count: 0 });
+  }
+
+  // Escanear hasta 6 páginas en paralelo (180 anuncios) para detectar todos los barrios activos
+  const pagePromises = [1, 2, 3, 4, 5, 6].map((p) =>
+    fetchFotocasaPage(combinedLocationIds, operation, p).catch(() => null)
+  );
+  const pages = await Promise.all(pagePromises);
+
+  for (const data of pages) {
+    const estates = Array.isArray(data?.realEstates) ? data.realEstates : [];
+    for (const raw of estates) {
+      const loc = raw.address?.location || {};
+      const candidates = [loc.level8, loc.level7]
+        .map((s) => String(s || '').trim())
+        .filter((s) => s && s.toLowerCase() !== municipality.name.toLowerCase());
+      for (const name of candidates) {
         const key = name.toLowerCase();
         const prev = barrioMap.get(key);
         if (prev) {
           prev.count += 1;
         } else {
-          barrioMap.set(key, {
-            name,
-            level7Id: Number(loc.level7Id) || 0,
-            level8Id: Number(loc.level8Id) || 0,
-            count: 1
-          });
+          barrioMap.set(key, { name, count: 1 });
         }
       }
-      if (estates.length < 25) break;
-    } catch {
-      break;
     }
   }
 
-  return [...barrioMap.values()]
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'))
-    .slice(0, 40);
+  return [...barrioMap.values()].sort((a, b) =>
+    a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+  );
 }
 
 async function fetchLiveFotocasaListings({ cityId, municipalityId, neighborhood = 'all', operation = 'sale', count = 10 }) {

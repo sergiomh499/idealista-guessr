@@ -2,6 +2,13 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-07
+
+### Mejorado
+- **UI de Android TV 10-foot Anti-Slop:** lobby y rondas encajados en `100vh` sin scroll vertical, foco arquitectónico limpio (sin neones excesivos) y selector de 2 columnas con **salto alfabético A–Z con Izquierda/Derecha**.
+- **Ordenación estrictamente alfabética A–Z** en todas las listas (52 provincias, 8.124 municipios y todos los barrios).
+- **Cobertura completa de barrios:** escaneo de hasta 6 páginas en vivo (180 anuncios) fusionado con el catálogo oficial de barrios y distritos de Madrid, Parla, Barcelona y Valencia.
+
 ## [1.7.0] - 2026-12-07
 
 ### Mejorado

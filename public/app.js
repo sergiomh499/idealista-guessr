@@ -134,13 +134,14 @@
 
   function populateCitySelect(selectEl) {
     const includeRandom = selectEl.id === 'tvSelectCity' || selectEl.id === 'mobSelectCity';
+    const sorted = [...state.cities].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
     const randomOpt = includeRandom ? '<option value="spain_random">España Aleatoria (52 provincias)</option>' : '';
     selectEl.innerHTML =
       randomOpt +
-      state.cities
+      sorted
         .map((c) => `<option value="${c.id}">${c.name}</option>`)
         .join('');
-    if (includeRandom) selectEl.value = state.cities[0]?.id || 'madrid';
+    if (includeRandom) selectEl.value = sorted.find((c) => c.id === 'madrid')?.id || sorted[0]?.id || 'madrid';
   }
 
   async function loadNeighborhoodsFor(cityId, municipalityId, operation, selectedValue = 'all') {
@@ -149,12 +150,15 @@
     const mobSel = $('mobSelectNeighborhood');
 
     const renderOpts = (list) => {
+      const sorted = [...list].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
       const opts =
         '<option value="all">Todos los barrios</option>' +
-        list.map((b) => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)} (${b.count})</option>`).join('');
+        sorted
+          .map((b) => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)}${b.count > 0 ? ` (${b.count})` : ''}</option>`)
+          .join('');
       tvSel.innerHTML = opts;
       mobSel.innerHTML = opts;
-      const exists = selectedValue === 'all' || list.some((b) => b.name === selectedValue);
+      const exists = selectedValue === 'all' || sorted.some((b) => b.name === selectedValue);
       const val = exists ? selectedValue : 'all';
       tvSel.value = val;
       mobSel.value = val;
@@ -2083,7 +2087,10 @@
     const labelText = document.querySelector(`label[for="${selectEl.id}"]`)?.textContent || 'Seleccionar';
     backdrop.innerHTML = `
       <div class="tv-picker-panel">
-        <h3>${escapeHtml(labelText)}</h3>
+        <div class="tv-picker-head">
+          <h3>${escapeHtml(labelText)} (${opts.length})</h3>
+          <span class="tv-picker-hint">▲▼ Mover · ◀▶ Saltar letra · OK Elegir · Atrás Cerrar</span>
+        </div>
         <div class="tv-picker-list" id="tvPickerList">
           ${opts
             .map(
@@ -2160,14 +2167,36 @@
   }
 
   window.__tvKey = (key) => {
-    // 1. Si el selector grande de Android TV está abierto
+    // 1. Si el selector grande de Android TV está abierto (2 columnas + salto rápido por letra con Izq/Der)
     if (tvPickerOverlay && tvPickerSelect) {
-      const count = tvPickerSelect.options.length;
+      const opts = [...tvPickerSelect.options];
+      const count = opts.length;
       if (key === 'up') {
-        tvPickerIndex = (tvPickerIndex - 1 + count) % count;
+        tvPickerIndex = tvPickerIndex >= 2 ? tvPickerIndex - 2 : Math.max(0, tvPickerIndex - 1);
         updateTvPickerHighlight();
       } else if (key === 'down') {
-        tvPickerIndex = (tvPickerIndex + 1) % count;
+        tvPickerIndex = tvPickerIndex + 2 < count ? tvPickerIndex + 2 : Math.min(count - 1, tvPickerIndex + 1);
+        updateTvPickerHighlight();
+      } else if (key === 'left') {
+        // Si estamos en columna derecha (impar) y hay pocas opciones, pasar a izquierda; si hay muchas, saltar a la letra anterior
+        if (count > 20) {
+          const curLetter = (opts[tvPickerIndex]?.textContent || '').trim().charAt(0).toUpperCase();
+          let target = Math.max(0, tvPickerIndex - 1);
+          while (target > 0 && (opts[target]?.textContent || '').trim().charAt(0).toUpperCase() === curLetter) target--;
+          tvPickerIndex = target;
+        } else {
+          tvPickerIndex = (tvPickerIndex - 1 + count) % count;
+        }
+        updateTvPickerHighlight();
+      } else if (key === 'right') {
+        if (count > 20) {
+          const curLetter = (opts[tvPickerIndex]?.textContent || '').trim().charAt(0).toUpperCase();
+          let target = Math.min(count - 1, tvPickerIndex + 1);
+          while (target < count - 1 && (opts[target]?.textContent || '').trim().charAt(0).toUpperCase() === curLetter) target++;
+          tvPickerIndex = target;
+        } else {
+          tvPickerIndex = (tvPickerIndex + 1) % count;
+        }
         updateTvPickerHighlight();
       } else if (key === 'ok') {
         const sel = tvPickerSelect;

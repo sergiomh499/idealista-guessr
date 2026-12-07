@@ -62,29 +62,74 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         return alerts
     }
 
+    private val knownBarrios = mapOf(
+        28079 to listOf(
+            "Acacias", "Almagro", "Aluche", "Aravaca", "Arganzuela", "Argüelles", "Barajas", "Barrio de Salamanca",
+            "Batán", "Bellas Vistas", "Berruguete", "Butarque", "Campamento", "Canillas", "Carabanchel", "Castellana",
+            "Castillejos", "Centro", "Chamartín", "Chamberí", "Chueca", "Ciudad Lineal", "Comillas", "Concepción",
+            "Cortes", "Cuatro Caminos", "Delicias", "El Cañaveral", "El Pardo", "El Viso", "Embajadores", "Ensanche de Vallecas",
+            "Estrella", "Fuencarral", "Fuente del Berro", "Gaztambide", "Goya", "Guindalera", "Hispanoamérica", "Hortaleza",
+            "Ibiza", "Imperial", "Jerónimos", "Justicia", "La Latina", "Las Tablas", "Lavapiés", "Legazpi", "Lista",
+            "Malasaña", "Mirasierra", "Moncloa", "Montecarmelo", "Moratalaz", "Nueva España", "Numancia", "Opañel",
+            "Pacífico", "Palacio", "Palos de la Frontera", "Pau de Carabanchel", "Peñagrande", "Pilar", "Pinar del Rey",
+            "Prosperidad", "Puente de Vallecas", "Puerta del Ángel", "Quintana", "Recoletos", "Retiro", "Ríos Rosas",
+            "San Blas", "San Diego", "Sanchinarro", "Santa Eugenia", "Sol", "Tetuán", "Trafalgar", "Universidad",
+            "Usera", "Valdebebas", "Valdebernardo", "Valdemarín", "Valdezarza", "Vallehermoso", "Ventas", "Vicálvaro",
+            "Villa de Vallecas", "Villaverde", "Vista Alegre"
+        ),
+        28106 to listOf(
+            "Calle Pinto - San Roque", "Centro", "El Nido - Las Fuentes", "Fuentebella - San Félix - El Leguario",
+            "La Ermita", "La Laguna", "Las Américas", "Parla Este", "Parque Inlasa", "Pintores - Ferial",
+            "Pryconsa", "Reyes", "Villayuventus - Renfe"
+        ),
+        8019 to listOf(
+            "Barceloneta", "Ciutat Vella", "Clot", "Diagonal Mar", "Eixample", "El Born", "El Gòtic", "El Raval",
+            "Fort Pienc", "Gràcia", "Guinardó", "Horta", "Hostafrancs", "La Sagrera", "Les Corts", "Navas",
+            "Nou Barris", "Pedralbes", "Poble Sec", "Poblenou", "Sagrada Família", "Sant Andreu", "Sant Antoni",
+            "Sant Gervasi", "Sant Martí", "Sants", "Sarrià", "Vila Olímpica"
+        ),
+        46250 to listOf(
+            "Algirós", "Arrancapins", "Benicalap", "Benimaclet", "Cabanyal", "Camins al Grau", "Campanar",
+            "Ciutat Vella", "El Carmen", "Extramurs", "Jesús", "La Saidia", "Malvarrosa", "Mestalla",
+            "Monteolivete", "Patraix", "Penya-Roja", "Pla del Remei", "Quatre Carreres", "Ruzafa", "Torrefiel"
+        )
+    )
+
     fun fetchNeighborhoods(cityId: String, municipalityId: String, operation: String): List<Map<String, Any>> {
         val (_, muni) = findLocation(cityId, municipalityId)
         if (muni == null) return emptyList()
         val combinedIds = "724,0,0,0,0,${muni.ineCode},0,0,0"
-        val counts = LinkedHashMap<String, Int>()
+        val counts = HashMap<String, Int>()
         val display = HashMap<String, String>()
-        for (page in 1..2) {
+
+        knownBarrios[muni.ineCode]?.forEach { name ->
+            val key = name.lowercase()
+            counts[key] = 0
+            display[key] = name
+        }
+
+        for (page in 1..6) {
             val data = fetchPage(combinedIds, operation, page) ?: break
             val estates = data.getAsJsonArray("realEstates") ?: break
             for (el in estates) {
                 val loc = el.asJsonObject.getAsJsonObject("address")?.getAsJsonObject("location") ?: continue
-                val name = (loc.get("level8")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() }
-                    ?: loc.get("level7")?.takeIf { !it.isJsonNull }?.asString?.takeIf { it.isNotBlank() } ?: "").trim()
-                if (name.isBlank() || name.equals(muni.name, ignoreCase = true)) continue
-                val key = name.lowercase()
-                counts[key] = (counts[key] ?: 0) + 1
-                display[key] = name
+                val l8 = loc.get("level8")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: ""
+                val l7 = loc.get("level7")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: ""
+                for (name in listOf(l8, l7)) {
+                    if (name.isBlank() || name.equals(muni.name, ignoreCase = true)) continue
+                    val key = name.lowercase()
+                    counts[key] = (counts[key] ?: 0) + 1
+                    display[key] = name
+                }
             }
             if (estates.size() < 25) break
         }
-        return counts.entries.sortedByDescending { it.value }.take(35).map { (k, c) ->
-            mapOf("name" to (display[k] ?: k), "count" to c)
+        val collator = java.text.Collator.getInstance(java.util.Locale("es", "ES")).apply {
+            strength = java.text.Collator.PRIMARY
         }
+        return counts.keys
+            .map { k -> mapOf<String, Any>("name" to (display[k] ?: k), "count" to (counts[k] ?: 0)) }
+            .sortedWith { a, b -> collator.compare(a["name"] as String, b["name"] as String) }
     }
 
     fun findLocation(cityId: String, municipalityId: String): Pair<CityInfo, MunicipalityInfo?> {
