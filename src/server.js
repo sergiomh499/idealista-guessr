@@ -18,6 +18,7 @@ const {
 const { lookupAddressOrCatastro, buildListingFromCatastro } = require('./catastroService');
 const { fetchNeighborhoodsForMunicipality } = require('./fotocasaService');
 const { getLeaderboardSummary, resetLeaderboard } = require('./leaderboardService');
+const { getDailyChallenge } = require('./dailyChallenge');
 const { GameEngine } = require('./gameEngine');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -150,6 +151,15 @@ app.delete('/api/leaderboard', (_req, res) => {
 
 app.get('/api/app-update', (_req, res) => {
   res.json({ supported: false, updateAvailable: false });
+});
+
+app.get('/api/daily-challenge', async (_req, res) => {
+  try {
+    const data = await getDailyChallenge();
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'No se pudo cargar el Reto Diario.' });
+  }
 });
 
 app.post('/api/catastro/lookup', async (req, res) => {

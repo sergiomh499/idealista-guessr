@@ -133,9 +133,14 @@
   }
 
   function populateCitySelect(selectEl) {
-    selectEl.innerHTML = state.cities
-      .map((c) => `<option value="${c.id}">${c.name}</option>`)
-      .join('');
+    const includeRandom = selectEl.id === 'tvSelectCity' || selectEl.id === 'mobSelectCity';
+    const randomOpt = includeRandom ? '<option value="spain_random">España Aleatoria (52 provincias)</option>' : '';
+    selectEl.innerHTML =
+      randomOpt +
+      state.cities
+        .map((c) => `<option value="${c.id}">${c.name}</option>`)
+        .join('');
+    if (includeRandom) selectEl.value = state.cities[0]?.id || 'madrid';
   }
 
   async function loadNeighborhoodsFor(cityId, municipalityId, operation, selectedValue = 'all') {
@@ -180,6 +185,10 @@
   }
 
   function populateMunicipalitySelect(selectEl, cityId, includeAll = true, filterText = '') {
+    if (cityId === 'spain_random') {
+      selectEl.innerHTML = '<option value="all">Todas las provincias (aleatorio)</option>';
+      return;
+    }
     const city = state.cities.find((c) => c.id === cityId) || state.cities[0];
     if (!city) return;
     const normFilter = String(filterText || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -240,6 +249,24 @@
     }
   }
 
+  let wakeLockSentinel = null;
+  async function requestMobileWakeLock() {
+    try {
+      if ('wakeLock' in navigator && !wakeLockSentinel) {
+        wakeLockSentinel = await navigator.wakeLock.request('screen');
+        wakeLockSentinel.addEventListener('release', () => { wakeLockSentinel = null; });
+      }
+    } catch {
+      // Opcional
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.role === 'mobile') {
+      requestMobileWakeLock();
+    }
+  });
+
   // --- NAVEGACIÓN DE VISTAS ---
   function switchView(role) {
     state.role = role;
@@ -250,6 +277,7 @@
     $('btnToggleSound').classList.toggle('hidden', role !== 'tv');
     $('topRoomBadge').classList.toggle('hidden', !state.roomCode);
     if (state.roomCode) $('topRoomCode').textContent = state.roomCode;
+    if (role === 'mobile') requestMobileWakeLock();
   }
 
   // --- CREAR SALA TV ---
@@ -844,6 +872,19 @@
     syncBetInputs(state.currentGuessValue + delta, state.room?.settings.operation || 'sale');
   });
 
+  function submitDuelVote(side) {
+    socket.emit('game:guess', { code: state.roomCode, playerId: state.playerId, amount: side }, (res) => {
+      if (res && res.error) {
+        showToast(res.error);
+        return;
+      }
+      $('mobLockedAmount').textContent = `Opción ${side}`;
+    });
+  }
+
+  $('btnMobVoteA').addEventListener('click', () => submitDuelVote('A'));
+  $('btnMobVoteB').addEventListener('click', () => submitDuelVote('B'));
+
   $('btnMobSubmitGuess').addEventListener('click', () => {
     const amount = Number($('mobPriceInput').value || state.currentGuessValue);
     socket.emit('game:guess', { code: state.roomCode, playerId: state.playerId, amount }, (res) => {
@@ -981,6 +1022,32 @@
       $('tvSourceBadge').textContent = item.sourceLabel || 'Mercado España';
       $('tvSourceBadge').classList.toggle('real', item.source !== 'mercado-es');
 
+      const isDuelRound = room.settings.gameMode === 'duel' && Boolean(item.duelOptionB);
+      $('tvDuelStage').classList.toggle('hidden', !isDuelRound);
+      $('tvSingleStage').classList.toggle('hidden', isDuelRound);
+
+      if (isDuelRound) {
+        const b = item.duelOptionB;
+        setImgWithFallback($('tvDuelPhotoA'), item.photos?.[0], item.title);
+        $('tvDuelTitleA').textContent = item.title;
+        $('tvDuelSubA').textContent = `${item.municipalityName} · ${item.cityName}`;
+        $('tvDuelSpecsA').innerHTML = `
+          <div class="spec-cell"><strong>${item.m2} m²</strong><span>m²</span></div>
+          <div class="spec-cell"><strong>${item.rooms}</strong><span>Hab.</span></div>
+          <div class="spec-cell"><strong>${item.baths}</strong><span>Baños</span></div>
+          <div class="spec-cell"><strong>${escapeHtml(item.floor || 'Ext.')}</strong><span>Planta</span></div>
+        `;
+        setImgWithFallback($('tvDuelPhotoB'), b.photos?.[0], b.title);
+        $('tvDuelTitleB').textContent = b.title;
+        $('tvDuelSubB').textContent = `${b.municipalityName} · ${b.cityName}`;
+        $('tvDuelSpecsB').innerHTML = `
+          <div class="spec-cell"><strong>${b.m2} m²</strong><span>m²</span></div>
+          <div class="spec-cell"><strong>${b.rooms}</strong><span>Hab.</span></div>
+          <div class="spec-cell"><strong>${b.baths}</strong><span>Baños</span></div>
+          <div class="spec-cell"><strong>${escapeHtml(b.floor || 'Ext.')}</strong><span>Planta</span></div>
+        `;
+      }
+
       const photos = item.photos && item.photos.length ? item.photos : [fallbackPhotoSvg(item.title)];
       const idx = Math.min(room.activePhotoIndex || 0, photos.length - 1);
       setImgWithFallback($('tvMainPhoto'), photos[idx], item.title);
@@ -1035,11 +1102,19 @@
       const op = item.operation;
 
       setImgWithFallback($('tvRevealPhoto'), item.photos?.[0], item.title);
-      $('tvRevealLabel').textContent =
-        (op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta') +
-        (res.isFinalDouble ? ' · RONDA FINAL x2' : '');
-      $('tvRevealPrice').textContent = formatEuro(res.realPrice, op);
-      $('tvRevealPerM2').textContent = op === 'rent' ? `${res.pricePerM2} €/m²·mes` : `${res.pricePerM2.toLocaleString('es-ES')} €/m²`;
+      if (res.isDuel) {
+        $('tvRevealLabel').textContent = `DUELO · ¡MÁS CARA LA OPCIÓN ${res.winnerSide}!` + (res.isFinalDouble ? ' · FINAL x2' : '');
+        $('tvRevealPrice').textContent = `A: ${formatEuro(res.priceA, op)} · B: ${formatEuro(res.priceB, op)}`;
+        $('tvRevealPerM2').textContent = `Diferencia: ${formatEuro(Math.abs(res.priceA - res.priceB), op)}`;
+        $('tvPriceScale').innerHTML = '';
+      } else {
+        $('tvRevealLabel').textContent =
+          (op === 'rent' ? 'Precio real de alquiler' : 'Precio real de venta') +
+          (res.isFinalDouble ? ' · RONDA FINAL x2' : '');
+        $('tvRevealPrice').textContent = formatEuro(res.realPrice, op);
+        $('tvRevealPerM2').textContent = op === 'rent' ? `${res.pricePerM2} €/m²·mes` : `${res.pricePerM2.toLocaleString('es-ES')} €/m²`;
+        renderPriceScale($('tvPriceScale'), res.realPrice, res.entries, op);
+      }
       $('tvRevealTitle').textContent = `${item.title} (${item.m2} m²)`;
 
       const extLink = $('tvRevealExternalLink');
@@ -1069,8 +1144,6 @@
       $('btnTvNextRound').textContent =
         room.roundNumber >= room.totalRounds ? 'Ver podio final' : 'Siguiente piso';
 
-      renderPriceScale($('tvPriceScale'), res.realPrice, res.entries, op);
-
       $('tvRoundResultsList').innerHTML = res.entries
         .map((e) => {
           const diffSign = e.diff > 0 ? '+' : '';
@@ -1081,7 +1154,11 @@
           const diffText =
             e.guess === null
               ? 'No envió apuesta'
-              : `${diffSign}${e.errorPct}% · ${e.badge}${timeTag}${extras.length ? ` (${extras.join(', ')})` : ''}`;
+              : res.isDuel
+                ? `${e.badge}${timeTag}${extras.length ? ` (${extras.join(', ')})` : ''}`
+                : `${diffSign}${e.errorPct}% · ${e.badge}${timeTag}${extras.length ? ` (${extras.join(', ')})` : ''}`;
+          const guessDisplay =
+            e.guess === null ? '—' : res.isDuel ? `Opción ${e.guess}` : formatEuro(e.guess, op);
           return `
             <div class="result-row">
               <div class="slot-identity">
@@ -1091,7 +1168,7 @@
                   <span class="result-diff">${diffText}</span>
                 </div>
               </div>
-              <div class="result-guess">${e.guess === null ? '—' : formatEuro(e.guess, op)}</div>
+              <div class="result-guess">${guessDisplay}</div>
               <div class="result-pts">+${e.roundPoints}</div>
             </div>`;
         })
@@ -1350,7 +1427,13 @@
         updateLeafletMap('mob', Number(item.lat) || 40.4168, Number(item.lng) || -3.7038, item.ubication || item.title);
       }
 
-      $('mobGuessFormWrap').classList.toggle('hidden', me.hasGuessed);
+      const isDuelRound = room.settings.gameMode === 'duel' && Boolean(item.duelOptionB);
+      if (isDuelRound) {
+        $('mobDuelBtnSubA').textContent = `${item.municipalityName} · ${item.m2} m²`;
+        $('mobDuelBtnSubB').textContent = `${item.duelOptionB.municipalityName} · ${item.duelOptionB.m2} m²`;
+      }
+      $('mobDuelFormWrap').classList.toggle('hidden', !isDuelRound || me.hasGuessed);
+      $('mobGuessFormWrap').classList.toggle('hidden', isDuelRound || me.hasGuessed);
       $('mobGuessLockedWrap').classList.toggle('hidden', !me.hasGuessed);
       $('btnMobRevealNow').classList.toggle('hidden', !me.isController);
 
@@ -1773,18 +1856,131 @@
     }
   }
 
+  // --- RETO DIARIO (1 JUGADOR · ESTILO WORDLE) ---
+  const dailyState = { dateKey: '', listings: [], idx: 0, totalScore: 0, squares: [] };
+
+  $('btnOpenDailyChallenge').addEventListener('click', async () => {
+    $('modalDaily').showModal();
+    $('dailyLoading').classList.remove('hidden');
+    $('dailyPlayArea').classList.add('hidden');
+    $('dailyFinishedArea').classList.add('hidden');
+    try {
+      const data = await fetch('/api/daily-challenge').then((r) => r.json());
+      if (!data.ok || !data.listings?.length) throw new Error('Sin pisos diarios');
+      dailyState.dateKey = data.dateKey;
+      dailyState.listings = data.listings;
+      dailyState.idx = 0;
+      dailyState.totalScore = 0;
+      dailyState.squares = [];
+      $('dailyDateLabel').textContent = data.dateKey;
+      $('dailyLoading').classList.add('hidden');
+
+      const saved = localStorage.getItem(`tasador_daily_${data.dateKey}`);
+      if (saved) {
+        const prev = JSON.parse(saved);
+        dailyState.totalScore = prev.totalScore;
+        dailyState.squares = prev.squares;
+        showDailyFinished();
+        return;
+      }
+      $('dailyPlayArea').classList.remove('hidden');
+      renderDailyRound();
+    } catch {
+      $('dailyLoading').textContent = 'No se pudo cargar el Reto Diario. Inténtalo de nuevo.';
+    }
+  });
+
+  function renderDailyRound() {
+    const it = dailyState.listings[dailyState.idx];
+    $('dailyRoundBadge').textContent = `Piso ${dailyState.idx + 1} / ${dailyState.listings.length}`;
+    $('dailyZone').textContent = `${it.cityName} · ${it.municipalityName}`;
+    $('dailyScoreChip').textContent = `${dailyState.totalScore} pts`;
+    setImgWithFallback($('dailyPhoto'), it.photos?.[0], it.title);
+    $('dailyTitle').textContent = it.title;
+    $('dailySpecs').innerHTML = `
+      <div class="spec-cell"><strong>${it.m2} m²</strong><span>m²</span></div>
+      <div class="spec-cell"><strong>${it.rooms}</strong><span>Hab.</span></div>
+      <div class="spec-cell"><strong>${it.baths}</strong><span>Baños</span></div>
+      <div class="spec-cell"><strong>${escapeHtml(it.floor || 'Ext.')}</strong><span>Planta</span></div>
+    `;
+    $('dailyGuessInput').value = '';
+    $('dailyGuessInput').disabled = false;
+    $('btnDailySubmit').disabled = false;
+    $('dailyFeedback').classList.add('hidden');
+    $('btnDailyNext').classList.add('hidden');
+  }
+
+  $('btnDailySubmit').addEventListener('click', () => {
+    const it = dailyState.listings[dailyState.idx];
+    const guess = Number($('dailyGuessInput').value);
+    if (!Number.isFinite(guess) || guess <= 0) {
+      showToast('Introduce un precio válido.');
+      return;
+    }
+    const errPct = (Math.abs(guess - it.price) / it.price) * 100;
+    const pts = errPct <= 1 ? 1000 : Math.round(1000 * Math.exp(-3.0 * (Math.abs(guess - it.price) / it.price)));
+    dailyState.totalScore += pts;
+    const sq = errPct <= 8 ? '🟩' : errPct <= 22 ? '🟨' : '🟥';
+    dailyState.squares.push(sq);
+
+    $('dailyGuessInput').disabled = true;
+    $('btnDailySubmit').disabled = true;
+    $('dailyScoreChip').textContent = `${dailyState.totalScore} pts`;
+    $('dailyFeedback').classList.remove('hidden');
+    $('dailyFeedback').innerHTML = `Precio real: <strong>${formatEuro(it.price, 'sale')}</strong> · Error: <strong>${errPct.toFixed(1)}%</strong> · <strong>+${pts} pts</strong> ${sq}`;
+    $('btnDailyNext').classList.remove('hidden');
+    $('btnDailyNext').textContent = dailyState.idx + 1 >= dailyState.listings.length ? 'Ver resultado final' : 'Siguiente piso';
+  });
+
+  $('btnDailyNext').addEventListener('click', () => {
+    dailyState.idx += 1;
+    if (dailyState.idx >= dailyState.listings.length) {
+      localStorage.setItem(`tasador_daily_${dailyState.dateKey}`, JSON.stringify({
+        totalScore: dailyState.totalScore,
+        squares: dailyState.squares
+      }));
+      showDailyFinished();
+    } else {
+      renderDailyRound();
+    }
+  });
+
+  function showDailyFinished() {
+    $('dailyPlayArea').classList.add('hidden');
+    $('dailyFinishedArea').classList.remove('hidden');
+    $('dailyFinalScore').textContent = `${dailyState.totalScore} / 5.000 pts`;
+    $('dailyEmojiRow').textContent = dailyState.squares.join('');
+    $('dailyFinalSummary').textContent = 'Mañana tendrás 5 pisos nuevos en toda España.';
+  }
+
+  $('btnDailyShare').addEventListener('click', async () => {
+    const txt = `🏠 Tasador Diario (${dailyState.dateKey})\n${dailyState.squares.join('')} — ${dailyState.totalScore}/5.000 pts`;
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast('Resultado copiado. ¡Pégalo en WhatsApp!');
+    } catch {
+      showToast(txt);
+    }
+  });
+
   // --- COMPROBACIÓN DE ACTUALIZACIONES (ANDROID TV) ---
   let updatePollHandle = null;
 
-  async function checkAppUpdate(force = true) {
+  async function checkAppUpdate(force = true, notifyIfUpToDate = false) {
     try {
       const data = await fetch(`/api/app-update${force ? '?force=1' : ''}`).then((r) => r.json());
       if (!data || !data.supported) return;
+      $('btnCheckUpdateManual').classList.remove('hidden');
       renderUpdateBanner(data);
+      if (notifyIfUpToDate && !data.updateAvailable) {
+        showToast(`Tasador v${data.currentVersion} ya está actualizado.`);
+      }
     } catch {
       // Silencioso fuera de Android TV
     }
   }
+
+  $('btnCheckUpdateManual').addEventListener('click', () => checkAppUpdate(true, true));
 
   function renderUpdateBanner(data) {
     const banner = $('updateBanner');

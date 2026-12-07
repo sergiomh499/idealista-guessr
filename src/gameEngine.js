@@ -9,7 +9,7 @@ const {
   fetchThinkSpainListings
 } = require('./extraPortalsService');
 const { recordCompletedGame } = require('./leaderboardService');
-const { findLocation } = require('./spainLocations');
+const { findLocation, SPAIN_LOCATIONS } = require('./spainLocations');
 
 const MAX_PLAYERS = 20;
 const PLAYER_COLORS = [
@@ -49,7 +49,9 @@ class GameEngine {
         roundsCount: Number(initialSettings.roundsCount) || 5,
         timerSeconds: initialSettings.timerSeconds !== undefined ? Number(initialSettings.timerSeconds) : 60,
         speedBonus: initialSettings.speedBonus !== undefined ? Boolean(initialSettings.speedBonus) : true,
-        gameMode: initialSettings.gameMode === 'no_overbid' ? 'no_overbid' : 'classic',
+        gameMode: ['classic', 'no_overbid', 'duel'].includes(initialSettings.gameMode)
+          ? initialSettings.gameMode
+          : 'classic',
         finalDouble: initialSettings.finalDouble !== undefined ? Boolean(initialSettings.finalDouble) : true,
         excludeSpecialAlerts: Boolean(initialSettings.excludeSpecialAlerts),
         propertyFilter: ['all', 'flats', 'houses'].includes(initialSettings.propertyFilter)
@@ -82,13 +84,17 @@ class GameEngine {
 
     if (partial.cityId) {
       room.settings.cityId = partial.cityId;
-      // Si cambia la ciudad y no se especifica un municipio válido de esa ciudad, usar el primero
-      const { city } = findLocation(partial.cityId, partial.municipalityId);
-      const validMuni =
-        partial.municipalityId === 'all' ||
-        city.municipalities.some((m) => m.id === partial.municipalityId);
-      room.settings.municipalityId = validMuni ? partial.municipalityId : city.municipalities[0].id;
-      room.settings.neighborhood = 'all';
+      if (partial.cityId === 'spain_random') {
+        room.settings.municipalityId = 'all';
+        room.settings.neighborhood = 'all';
+      } else {
+        const { city } = findLocation(partial.cityId, partial.municipalityId);
+        const validMuni =
+          partial.municipalityId === 'all' ||
+          city.municipalities.some((m) => m.id === partial.municipalityId);
+        room.settings.municipalityId = validMuni ? partial.municipalityId : city.municipalities[0].id;
+        room.settings.neighborhood = 'all';
+      }
     } else if (partial.municipalityId) {
       room.settings.municipalityId = partial.municipalityId;
       room.settings.neighborhood = 'all';
@@ -112,7 +118,7 @@ class GameEngine {
     if (partial.speedBonus !== undefined) {
       room.settings.speedBonus = Boolean(partial.speedBonus);
     }
-    if (partial.gameMode === 'classic' || partial.gameMode === 'no_overbid') {
+    if (['classic', 'no_overbid', 'duel'].includes(partial.gameMode)) {
       room.settings.gameMode = partial.gameMode;
     }
     if (partial.finalDouble !== undefined) {
@@ -233,45 +239,64 @@ class GameEngine {
       };
     }
 
+    const isDuel = room.settings.gameMode === 'duel';
+    const neededListings = isDuel ? room.settings.roundsCount * 2 : room.settings.roundsCount;
     let customListings = loadCustomListings();
 
-    // 1. 6 fuentes reales en vivo sin API key (en paralelo):
-    // Fotocasa + Pisos.com + Tecnocasa + Redpiso + Globaliza + ThinkSpain
-    const queryOpts = {
-      cityId: room.settings.cityId,
-      municipalityId: room.settings.municipalityId,
-      neighborhood: room.settings.neighborhood || 'all',
-      operation: room.settings.operation
-    };
-    const perPortal = Math.max(3, Math.ceil((room.settings.roundsCount + 4) / 3));
+    if (room.settings.cityId === 'spain_random') {
+      // Modo España Aleatoria: mezcla viviendas reales de múltiples provincias distintas
+      const shuffledProvs = [...SPAIN_LOCATIONS].sort(() => Math.random() - 0.5).slice(0, Math.min(10, neededListings + 2));
+      const randRes = await Promise.allSettled(
+        shuffledProvs.map((prov) =>
+          fetchLiveFotocasaListings({
+            cityId: prov.id,
+            municipalityId: 'all',
+            operation: room.settings.operation,
+            count: 3
+          })
+        )
+      );
+      const randPool = randRes
+        .filter((r) => r.status === 'fulfilled' && Array.isArray(r.value))
+        .flatMap((r) => r.value)
+        .sort(() => Math.random() - 0.5);
+      if (randPool.length > 0) customListings = randPool;
+    } else {
+      // 1. 6 fuentes reales en vivo sin API key (en paralelo):
+      const queryOpts = {
+        cityId: room.settings.cityId,
+        municipalityId: room.settings.municipalityId,
+        neighborhood: room.settings.neighborhood || 'all',
+        operation: room.settings.operation
+      };
+      const perPortal = Math.max(3, Math.ceil((neededListings + 4) / 3));
 
-    const results = await Promise.allSettled([
-      fetchLiveFotocasaListings({ ...queryOpts, count: room.settings.roundsCount + 2 }),
-      fetchLivePisosListings({ ...queryOpts, count: perPortal + 2 }),
-      fetchTecnocasaListings({ ...queryOpts, count: perPortal }),
-      fetchRedpisoListings({ ...queryOpts, count: perPortal }),
-      fetchGlobalizaListings({ ...queryOpts, count: perPortal }),
-      // ThinkSpain es provincial: lo incluimos cuando se juega en toda la provincia o en capital
-      room.settings.municipalityId === 'all' || String(room.settings.municipalityId).includes('capital')
-        ? fetchThinkSpainListings({ ...queryOpts, count: perPortal })
-        : Promise.resolve([])
-    ]);
+      const results = await Promise.allSettled([
+        fetchLiveFotocasaListings({ ...queryOpts, count: neededListings + 4 }),
+        fetchLivePisosListings({ ...queryOpts, count: perPortal + 2 }),
+        fetchTecnocasaListings({ ...queryOpts, count: perPortal }),
+        fetchRedpisoListings({ ...queryOpts, count: perPortal }),
+        fetchGlobalizaListings({ ...queryOpts, count: perPortal }),
+        room.settings.municipalityId === 'all' || String(room.settings.municipalityId).includes('capital')
+          ? fetchThinkSpainListings({ ...queryOpts, count: perPortal })
+          : Promise.resolve([])
+      ]);
 
-    const pools = results
-      .map((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []))
-      .filter((arr) => arr.length > 0);
+      const pools = results
+        .map((r) => (r.status === 'fulfilled' && Array.isArray(r.value) ? r.value : []))
+        .filter((arr) => arr.length > 0);
 
-    // Intercalar round-robin para que cada partida mezcle anuncios reales de todos los portales activos
-    const interleaved = [];
-    const maxLen = pools.reduce((m, arr) => Math.max(m, arr.length), 0);
-    for (let i = 0; i < maxLen; i++) {
-      for (const pool of pools) {
-        if (i < pool.length) interleaved.push(pool[i]);
+      const interleaved = [];
+      const maxLen = pools.reduce((m, arr) => Math.max(m, arr.length), 0);
+      for (let i = 0; i < maxLen; i++) {
+        for (const pool of pools) {
+          if (i < pool.length) interleaved.push(pool[i]);
+        }
       }
-    }
 
-    if (interleaved.length > 0) {
-      customListings = [...customListings, ...interleaved];
+      if (interleaved.length > 0) {
+        customListings = [...customListings, ...interleaved];
+      }
     }
 
     // Aplicar filtros de partida (excluir okupados/nuda propiedad y tipo de vivienda)
@@ -304,13 +329,29 @@ class GameEngine {
       }
     }
 
-    room.deck = generateRoundDeck({
-      cityId: room.settings.cityId,
-      municipalityId: room.settings.municipalityId,
-      operation: room.settings.operation,
-      count: room.settings.roundsCount,
-      customListings
-    });
+    const rawDeck =
+      room.settings.cityId === 'spain_random' && customListings.length >= neededListings
+        ? customListings.slice(0, neededListings)
+        : generateRoundDeck({
+            cityId: room.settings.cityId === 'spain_random' ? 'madrid' : room.settings.cityId,
+            municipalityId: room.settings.cityId === 'spain_random' ? 'all' : room.settings.municipalityId,
+            operation: room.settings.operation,
+            count: neededListings,
+            customListings
+          });
+
+    if (isDuel) {
+      // Emparejar de 2 en 2 (A vs B) asegurando precios distintos
+      const pairs = [];
+      for (let i = 0; i + 1 < rawDeck.length && pairs.length < room.settings.roundsCount; i += 2) {
+        const a = rawDeck[i];
+        const b = rawDeck[i + 1];
+        pairs.push({ ...a, duelOptionB: b });
+      }
+      room.deck = pairs;
+    } else {
+      room.deck = rawDeck;
+    }
 
     room.currentRoundIndex = -1;
     room.lastRoundResults = null;
@@ -390,14 +431,25 @@ class GameEngine {
     const player = room.players.find((p) => p.id === playerId);
     if (!player) return { error: 'Jugador no encontrado en la sala.' };
 
-    const amount = Math.round(Number(rawAmount));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return { error: 'Introduce un precio válido mayor que 0 €.' };
+    const isDuel = room.settings.gameMode === 'duel';
+    let valueToStore;
+    if (isDuel) {
+      const choice = String(rawAmount || '').trim().toUpperCase();
+      if (choice !== 'A' && choice !== 'B') {
+        return { error: 'Elige la opción A o B.' };
+      }
+      valueToStore = choice;
+    } else {
+      const amount = Math.round(Number(rawAmount));
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return { error: 'Introduce un precio válido mayor que 0 €.' };
+      }
+      valueToStore = amount;
     }
 
     const now = Date.now();
     room.guesses.set(player.id, {
-      amount,
+      amount: valueToStore,
       submittedAt: now,
       elapsedMs: room.roundStartedAt ? Math.max(200, now - room.roundStartedAt) : 5000
     });
@@ -424,6 +476,75 @@ class GameEngine {
     room.roundEndsAt = null;
 
     const listing = room.deck[room.currentRoundIndex];
+    const isDuel = room.settings.gameMode === 'duel' && Boolean(listing.duelOptionB);
+    const isFinalDouble =
+      room.settings.finalDouble &&
+      room.deck.length >= 2 &&
+      room.currentRoundIndex === room.deck.length - 1;
+    const roundMultiplier = isFinalDouble ? 2 : 1;
+
+    if (isDuel) {
+      const priceA = listing.price;
+      const priceB = listing.duelOptionB.price;
+      const winnerSide = priceA >= priceB ? 'A' : 'B';
+
+      const entries = room.players.map((p) => {
+        const g = room.guesses.get(p.id);
+        if (!g) {
+          return {
+            playerId: p.id, name: p.name, color: p.color, guess: null, diff: null, errorPct: null,
+            responseSec: null, basePoints: 0, bonusPoints: 0, speedPoints: 0, roundPoints: 0, badge: 'Sin voto'
+          };
+        }
+        const responseSec = Number((g.elapsedMs / 1000).toFixed(1));
+        const correct = g.amount === winnerSide;
+        let basePoints = correct ? 1000 * roundMultiplier : 0;
+        let speedPoints = 0;
+        if (correct && room.settings.speedBonus) {
+          const secs = room.settings.timerSeconds > 0 ? room.settings.timerSeconds : 30;
+          const ratio = Math.max(0, 1 - g.elapsedMs / (secs * 1000));
+          speedPoints = Math.round(100 * Math.pow(ratio, 1.2)) * roundMultiplier;
+        }
+        p.stats.totalResponseMs += g.elapsedMs;
+        p.stats.guessesCount += 1;
+        p.stats.speedBonusTotal += speedPoints;
+        if (correct) p.stats.roundsWon += 1;
+
+        return {
+          playerId: p.id,
+          name: p.name,
+          color: p.color,
+          guess: g.amount,
+          diff: 0,
+          errorPct: correct ? 0 : 100,
+          responseSec,
+          basePoints,
+          bonusPoints: 0,
+          speedPoints,
+          roundPoints: basePoints + speedPoints,
+          badge: correct ? `¡Acertó! (Opción ${winnerSide})` : `Falló (votó ${g.amount})`
+        };
+      });
+
+      for (const entry of entries) {
+        const p = room.players.find((pl) => pl.id === entry.playerId);
+        if (p) p.score += entry.roundPoints;
+      }
+      entries.sort((a, b) => b.roundPoints - a.roundPoints);
+      room.lastRoundResults = {
+        isDuel: true,
+        priceA,
+        priceB,
+        winnerSide,
+        realPrice: Math.max(priceA, priceB),
+        pricePerM2: Math.round(priceA / Math.max(listing.m2, 1)),
+        isFinalDouble,
+        entries
+      };
+      this.broadcastRoom(room);
+      return;
+    }
+
     const realPrice = listing.price;
 
     const entries = room.players.map((p) => {
@@ -528,10 +649,6 @@ class GameEngine {
     const validEntries = entries
       .filter((e) => e.guess !== null && !(room.settings.gameMode === 'no_overbid' && e.diff > 0))
       .sort((a, b) => a.errorPct - b.errorPct);
-    const isFinalDouble =
-      room.settings.finalDouble &&
-      room.deck.length >= 2 &&
-      room.currentRoundIndex === room.deck.length - 1;
     if (validEntries.length >= 2) {
       const winner = validEntries[0];
       winner.bonusPoints = isFinalDouble ? 100 : 50;
@@ -686,11 +803,20 @@ class GameEngine {
     const currentListing = currentListingRaw
       ? {
           ...currentListingRaw,
-          price: room.phase === 'guessing' ? null : currentListingRaw.price
+          price: room.phase === 'guessing' ? null : currentListingRaw.price,
+          duelOptionB: currentListingRaw.duelOptionB
+            ? {
+                ...currentListingRaw.duelOptionB,
+                price: room.phase === 'guessing' ? null : currentListingRaw.duelOptionB.price
+              }
+            : null
         }
       : null;
 
-    const { city, municipality } = findLocation(room.settings.cityId, room.settings.municipalityId);
+    const isSpainRandom = room.settings.cityId === 'spain_random';
+    const { city, municipality } = isSpainRandom
+      ? { city: { name: 'España Aleatoria' }, municipality: { name: '52 provincias' } }
+      : findLocation(room.settings.cityId, room.settings.municipalityId);
 
     return {
       code: room.code,

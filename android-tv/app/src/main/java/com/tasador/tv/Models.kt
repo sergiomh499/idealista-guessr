@@ -56,7 +56,8 @@ data class PropertyListing(
     val photos: List<String>,
     val source: String,
     val sourceLabel: String,
-    val url: String?
+    val url: String?,
+    val duelOptionB: PropertyListing? = null
 )
 
 data class PlayerStats(
@@ -87,7 +88,7 @@ data class GuessEntry(
     val playerId: String,
     val name: String,
     val color: String,
-    val guess: Int?,
+    val guess: Any?,
     val diff: Int?,
     val errorPct: Double?,
     val responseSec: Double?,
@@ -102,5 +103,9 @@ data class RoundResults(
     val realPrice: Int,
     val pricePerM2: Int,
     val isFinalDouble: Boolean = false,
+    val isDuel: Boolean = false,
+    val priceA: Int? = null,
+    val priceB: Int? = null,
+    val winnerSide: String? = null,
     val entries: List<GuessEntry>
 )

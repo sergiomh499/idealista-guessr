@@ -219,6 +219,20 @@ class FotocasaClient(private val cities: List<CityInfo>) {
         )
     }
 
+    fun fetchRandomSpainDeck(
+        operation: String,
+        count: Int,
+        excludeSpecialAlerts: Boolean = false,
+        propertyFilter: String = "all"
+    ): List<PropertyListing> {
+        val chosen = cities.shuffled().take(min(8, max(3, count)))
+        val all = mutableListOf<PropertyListing>()
+        for (c in chosen) {
+            all.addAll(fetchDeck(c.id, "all", "all", operation, 2, excludeSpecialAlerts, propertyFilter))
+        }
+        return all.shuffled().take(count)
+    }
+
     fun fetchDeck(
         cityId: String,
         municipalityId: String,

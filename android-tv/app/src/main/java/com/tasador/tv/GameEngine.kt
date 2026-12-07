@@ -7,6 +7,7 @@ import kotlin.random.Random
 
 class GameEngine(
     private val fotocasa: FotocasaClient,
+    private val leaderboard: LeaderboardStore,
     private val onBroadcast: (roomCode: String, state: Map<String, Any?>) -> Unit
 ) {
     companion object {
@@ -22,7 +23,7 @@ class GameEngine(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    data class GuessRecord(val amount: Int, val elapsedMs: Long)
+    data class GuessRecord(val value: Any, val elapsedMs: Long)
 
     inner class Room(val code: String) {
         var phase: String = "lobby"
@@ -76,10 +77,15 @@ class GameEngine(
         val room = getRoom(code) ?: return
         if (!cityId.isNullOrBlank()) {
             room.settings.cityId = cityId
-            val (city, _) = fotocasa.findLocation(cityId, municipalityId ?: "all")
-            val valid = municipalityId == "all" || city.municipalities.any { it.id == municipalityId }
-            room.settings.municipalityId = if (valid && municipalityId != null) municipalityId else city.municipalities.first().id
-            room.settings.neighborhood = "all"
+            if (cityId == "spain_random") {
+                room.settings.municipalityId = "all"
+                room.settings.neighborhood = "all"
+            } else {
+                val (city, _) = fotocasa.findLocation(cityId, municipalityId ?: "all")
+                val valid = municipalityId == "all" || city.municipalities.any { it.id == municipalityId }
+                room.settings.municipalityId = if (valid && municipalityId != null) municipalityId else city.municipalities.first().id
+                room.settings.neighborhood = "all"
+            }
         } else if (!municipalityId.isNullOrBlank()) {
             room.settings.municipalityId = municipalityId
             room.settings.neighborhood = "all"
@@ -89,7 +95,7 @@ class GameEngine(
         if (rounds != null && rounds in 1..15) room.settings.roundsCount = rounds
         if (timer != null && timer in listOf(0, 20, 30, 45, 60)) room.settings.timerSeconds = timer
         if (speedBonus != null) room.settings.speedBonus = speedBonus
-        if (gameMode == "classic" || gameMode == "no_overbid") room.settings.gameMode = gameMode
+        if (gameMode in listOf("classic", "no_overbid", "duel")) room.settings.gameMode = gameMode!!
         if (finalDouble != null) room.settings.finalDouble = finalDouble
         if (excludeSpecialAlerts != null) room.settings.excludeSpecialAlerts = excludeSpecialAlerts
         if (propertyFilter in listOf("all", "flats", "houses")) room.settings.propertyFilter = propertyFilter!!
@@ -162,17 +168,34 @@ class GameEngine(
                 it.stats.roundsWon = 0
             }
         }
-        val deck = fotocasa.fetchDeck(
-            cityId = room.settings.cityId,
-            municipalityId = room.settings.municipalityId,
-            neighborhood = room.settings.neighborhood,
-            operation = room.settings.operation,
-            count = room.settings.roundsCount,
-            excludeSpecialAlerts = room.settings.excludeSpecialAlerts,
-            propertyFilter = room.settings.propertyFilter
-        )
+        val isDuel = room.settings.gameMode == "duel"
+        val needed = if (isDuel) room.settings.roundsCount * 2 else room.settings.roundsCount
+        val rawDeck = if (room.settings.cityId == "spain_random") {
+            fotocasa.fetchRandomSpainDeck(room.settings.operation, needed, room.settings.excludeSpecialAlerts, room.settings.propertyFilter)
+        } else {
+            fotocasa.fetchDeck(
+                cityId = room.settings.cityId,
+                municipalityId = room.settings.municipalityId,
+                neighborhood = room.settings.neighborhood,
+                operation = room.settings.operation,
+                count = needed,
+                excludeSpecialAlerts = room.settings.excludeSpecialAlerts,
+                propertyFilter = room.settings.propertyFilter
+            )
+        }
+        val finalDeck = if (isDuel) {
+            val pairs = mutableListOf<PropertyListing>()
+            var i = 0
+            while (i + 1 < rawDeck.size && pairs.size < room.settings.roundsCount) {
+                pairs.add(rawDeck[i].copy(duelOptionB = rawDeck[i + 1]))
+                i += 2
+            }
+            pairs
+        } else {
+            rawDeck
+        }
         synchronized(this) {
-            room.deck = deck
+            room.deck = finalDeck
             room.currentRoundIndex = -1
             room.lastRoundResults = null
             room.finalStats = null
@@ -194,6 +217,7 @@ class GameEngine(
             room.phase = "finished"
             room.roundEndsAt = null
             room.finalStats = computeFinalStats(room)
+            leaderboard.recordGame(room.players)
             broadcast(room)
             return
         }
@@ -226,12 +250,21 @@ class GameEngine(
     }
 
     @Synchronized
-    fun submitGuess(code: String, playerId: String, amount: Int): String? {
+    fun submitGuess(code: String, playerId: String, rawValue: Any): String? {
         val room = getRoom(code) ?: return "Sala no encontrada."
         if (room.phase != "guessing") return "No se aceptan apuestas ahora."
-        if (amount <= 0) return "Introduce un precio mayor que 0 €."
+        val isDuel = room.settings.gameMode == "duel"
+        val valueToStore: Any = if (isDuel) {
+            val ch = rawValue.toString().trim().uppercase()
+            if (ch != "A" && ch != "B") return "Elige la opción A o B."
+            ch
+        } else {
+            val amount = rawValue.toString().toDoubleOrNull()?.roundToInt() ?: 0
+            if (amount <= 0) return "Introduce un precio mayor que 0 €."
+            amount
+        }
         val elapsed = max(200L, System.currentTimeMillis() - room.roundStartedAt)
-        room.guesses[playerId] = GuessRecord(amount, elapsed)
+        room.guesses[playerId] = GuessRecord(valueToStore, elapsed)
 
         if (room.players.all { room.guesses.containsKey(it.id) }) {
             revealRoundLocked(room)
@@ -254,16 +287,62 @@ class GameEngine(
         room.roundEndsAt = null
 
         val listing = room.deck.getOrNull(room.currentRoundIndex) ?: return
-        val realPrice = listing.price ?: 200000
         val isFinalDouble = room.settings.finalDouble && room.deck.size >= 2 && room.currentRoundIndex == room.deck.size - 1
         val mult = if (isFinalDouble) 2 else 1
+
+        if (room.settings.gameMode == "duel" && listing.duelOptionB != null) {
+            val priceA = listing.price ?: 200000
+            val priceB = listing.duelOptionB.price ?: 200000
+            val winnerSide = if (priceA >= priceB) "A" else "B"
+            val entries = room.players.map { p ->
+                val g = room.guesses[p.id]
+                if (g == null) {
+                    GuessEntry(p.id, p.name, p.color, null, null, null, null, 0, 0, 0, 0, "Sin voto")
+                } else {
+                    val respSec = ((g.elapsedMs / 100.0).roundToInt()) / 10.0
+                    val correct = g.value.toString() == winnerSide
+                    val basePts = if (correct) 1000 * mult else 0
+                    val speedPts = if (correct && room.settings.speedBonus) {
+                        val secs = if (room.settings.timerSeconds > 0) room.settings.timerSeconds else 30
+                        val ratio = max(0.0, 1.0 - g.elapsedMs.toDouble() / (secs * 1000.0))
+                        (100.0 * ratio.pow(1.2)).roundToInt() * mult
+                    } else 0
+                    p.stats.totalResponseMs += g.elapsedMs
+                    p.stats.guessesCount += 1
+                    p.stats.speedBonusTotal += speedPts
+                    GuessEntry(
+                        p.id, p.name, p.color, g.value.toString(), 0,
+                        if (correct) 0.0 else 100.0, respSec, basePts, 0, speedPts, basePts + speedPts,
+                        if (correct) "¡Acertó! (Opción $winnerSide)" else "Falló (votó ${g.value})"
+                    )
+                }
+            }
+            for (e in entries) {
+                room.players.firstOrNull { it.id == e.playerId }?.let { it.score += e.roundPoints }
+            }
+            room.lastRoundResults = RoundResults(
+                realPrice = max(priceA, priceB),
+                pricePerM2 = (priceA.toDouble() / max(1, listing.m2)).roundToInt(),
+                isFinalDouble = isFinalDouble,
+                isDuel = true,
+                priceA = priceA,
+                priceB = priceB,
+                winnerSide = winnerSide,
+                entries = entries.sortedByDescending { it.roundPoints }
+            )
+            broadcast(room)
+            return
+        }
+
+        val realPrice = listing.price ?: 200000
 
         val entries = room.players.map { p ->
             val g = room.guesses[p.id]
             if (g == null) {
                 GuessEntry(p.id, p.name, p.color, null, null, null, null, 0, 0, 0, 0, "Sin apuesta")
             } else {
-                val diff = g.amount - realPrice
+                val gAmt = (g.value as? Int) ?: 0
+                val diff = gAmt - realPrice
                 val errPct = (abs(diff).toDouble() / realPrice.toDouble()) * 100.0
                 val signedPct = (diff.toDouble() / realPrice.toDouble()) * 100.0
                 val respSec = ((g.elapsedMs / 100.0).roundToInt()) / 10.0
@@ -318,7 +397,7 @@ class GameEngine(
                 }
 
                 GuessEntry(
-                    p.id, p.name, p.color, g.amount, diff,
+                    p.id, p.name, p.color, gAmt, diff,
                     (errPct * 10.0).roundToInt() / 10.0, respSec,
                     basePts, 0, speedPts, basePts + speedPts, badge
                 )
@@ -420,8 +499,16 @@ class GameEngine(
 
     fun serialize(room: Room): Map<String, Any?> {
         val rawListing = room.deck.getOrNull(room.currentRoundIndex)
-        val listing = rawListing?.let { if (room.phase == "guessing") it.copy(price = null) else it }
-        val (city, muni) = fotocasa.findLocation(room.settings.cityId, room.settings.municipalityId)
+        val listing = rawListing?.let {
+            if (room.phase == "guessing") it.copy(price = null, duelOptionB = it.duelOptionB?.copy(price = null)) else it
+        }
+        val isSpainRandom = room.settings.cityId == "spain_random"
+        val (cityNameStr, muniNameStr) = if (isSpainRandom) {
+            "España Aleatoria" to "52 provincias"
+        } else {
+            val (city, muni) = fotocasa.findLocation(room.settings.cityId, room.settings.municipalityId)
+            city.name to (muni?.name ?: "Todos los municipios")
+        }
         val playersList = room.players.sortedByDescending { it.score }.map { p ->
             mapOf(
                 "id" to p.id,
@@ -445,8 +532,8 @@ class GameEngine(
                 "cityId" to room.settings.cityId,
                 "municipalityId" to room.settings.municipalityId,
                 "neighborhood" to room.settings.neighborhood,
-                "cityName" to city.name,
-                "municipalityName" to (muni?.name ?: "Todos los municipios"),
+                "cityName" to cityNameStr,
+                "municipalityName" to muniNameStr,
                 "operation" to room.settings.operation,
                 "roundsCount" to room.settings.roundsCount,
                 "timerSeconds" to room.settings.timerSeconds,

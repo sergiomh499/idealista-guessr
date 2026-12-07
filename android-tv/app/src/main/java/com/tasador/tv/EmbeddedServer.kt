@@ -36,9 +36,10 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
     }
 
     private val fotocasa by lazy { FotocasaClient(cities) }
+    private val leaderboard by lazy { LeaderboardStore(context) }
     private val updater by lazy { AppUpdater(context) }
     private val engine by lazy {
-        GameEngine(fotocasa) { roomCode, state ->
+        GameEngine(fotocasa, leaderboard) { roomCode, state ->
             val payload = gson.toJson(mapOf("type" to "room:state", "state" to state))
             roomSockets[roomCode]?.forEach { session ->
                 scope.launch {
@@ -86,7 +87,17 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                 }
 
                 get("/api/leaderboard") {
-                    call.respondText(gson.toJson(mapOf("gamesTotal" to 0, "players" to emptyList<Any>())), ContentType.Application.Json)
+                    call.respondText(gson.toJson(leaderboard.getSummary()), ContentType.Application.Json)
+                }
+
+                delete("/api/leaderboard") {
+                    call.respondText(gson.toJson(leaderboard.reset()), ContentType.Application.Json)
+                }
+
+                get("/api/daily-challenge") {
+                    val dateKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                    val list = fotocasa.fetchRandomSpainDeck("sale", 5)
+                    call.respondText(gson.toJson(mapOf("ok" to true, "dateKey" to dateKey, "listings" to list)), ContentType.Application.Json)
                 }
 
                 get("/api/app-update") {
@@ -185,8 +196,13 @@ class EmbeddedServer(private val context: Context, val port: Int = 3000) {
                                 "game:guess" -> {
                                     val code = msg.get("code")?.asString ?: continue
                                     val pid = msg.get("playerId")?.asString ?: continue
-                                    val amount = msg.get("amount")?.asInt ?: 0
-                                    val err = engine.submitGuess(code, pid, amount)
+                                    val amtEl = msg.get("amount")
+                                    val rawVal: Any = if (amtEl != null && amtEl.isJsonPrimitive && amtEl.asJsonPrimitive.isNumber) {
+                                        amtEl.asInt
+                                    } else {
+                                        amtEl?.asString ?: ""
+                                    }
+                                    val err = engine.submitGuess(code, pid, rawVal)
                                     reply(if (err != null) mapOf("error" to err) else mapOf("ok" to true))
                                 }
                                 "game:reveal" -> engine.revealRound(msg.get("code")?.asString ?: "")

@@ -47,6 +47,9 @@
         <button type="button" class="btn btn-ghost btn-sm" id="btnOpenCastHelp">
           Chromecast / Tailscale
         </button>
+        <button type="button" class="btn btn-ghost btn-sm hidden" id="btnCheckUpdateManual">
+          Buscar actualización
+        </button>
         <button type="button" class="btn btn-ghost btn-sm hidden" id="btnToggleSound" aria-label="Activar o silenciar sonidos">
           Sonido: ON
         </button>
@@ -93,6 +96,9 @@
           </p>
           <button type="button" class="btn btn-primary btn-lg" id="btnCreateRoom">
             Crear sala TV ahora
+          </button>
+          <button type="button" class="btn btn-ghost" id="btnOpenDailyChallenge">
+            Jugar Reto Diario (1 jugador · 5 pisos hoy)
           </button>
         </article>
 
@@ -212,6 +218,7 @@
               <select id="tvSelectGameMode">
                 <option value="classic">Clásico (más cercano gana)</option>
                 <option value="no_overbid">El Precio Justo (sin pasarse)</option>
+                <option value="duel">Duelo relámpago: ¿Cuál es más caro?</option>
               </select>
             </div>
             <div class="field-row">
@@ -290,7 +297,24 @@
           <div class="timer-pill" id="tvTimerPill">30s</div>
         </div>
 
-        <div class="tv-round-grid">
+        <div id="tvDuelStage" class="tv-duel-grid hidden">
+          <article class="card duel-card" id="tvDuelCardA">
+            <span class="duel-badge">OPCIÓN A</span>
+            <div class="duel-photo-wrap"><img id="tvDuelPhotoA" alt="Opción A" /></div>
+            <h3 id="tvDuelTitleA">Vivienda A</h3>
+            <p class="listing-subtitle" id="tvDuelSubA"></p>
+            <div class="specs-bar" id="tvDuelSpecsA"></div>
+          </article>
+          <article class="card duel-card" id="tvDuelCardB">
+            <span class="duel-badge duel-badge-b">OPCIÓN B</span>
+            <div class="duel-photo-wrap"><img id="tvDuelPhotoB" alt="Opción B" /></div>
+            <h3 id="tvDuelTitleB">Vivienda B</h3>
+            <p class="listing-subtitle" id="tvDuelSubB"></p>
+            <div class="specs-bar" id="tvDuelSpecsB"></div>
+          </article>
+        </div>
+
+        <div class="tv-round-grid" id="tvSingleStage">
           <div class="gallery-panel-col">
             <div class="gallery-panel card">
               <div class="gallery-stage">
@@ -455,6 +479,7 @@
             <select id="mobSelectGameMode">
               <option value="classic">Clásico (más cercano)</option>
               <option value="no_overbid">Sin pasarse (0 si te pasas)</option>
+              <option value="duel">Duelo: ¿Cuál es más caro?</option>
             </select>
           </div>
           <div class="field-row">
@@ -527,6 +552,20 @@
           <div id="mobTabMap" class="mob-tab-panel hidden">
             <div id="mobMap" class="map-box map-box-mob"></div>
             <p class="helper-note" id="mobMapCaption"></p>
+          </div>
+        </div>
+
+        <div id="mobDuelFormWrap" class="card mob-bet-card hidden">
+          <div class="bet-label">¿Cuál de las dos viviendas es MÁS CARA?</div>
+          <div class="duel-vote-grid">
+            <button type="button" class="btn btn-primary btn-lg duel-vote-btn" id="btnMobVoteA">
+              <strong>Opción A</strong>
+              <small id="mobDuelBtnSubA">Vivienda A</small>
+            </button>
+            <button type="button" class="btn btn-lime btn-lg duel-vote-btn" id="btnMobVoteB">
+              <strong>Opción B</strong>
+              <small id="mobDuelBtnSubB">Vivienda B</small>
+            </button>
           </div>
         </div>
 
@@ -613,6 +652,41 @@
       </section>
     </main>
   </div>
+
+  <!-- MODAL: RETO DIARIO (1 JUGADOR · ESTILO WORDLE) -->
+  <dialog id="modalDaily" class="modal">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <h2>Reto Diario · <span id="dailyDateLabel">Hoy</span></h2>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal="modalDaily">Cerrar</button>
+      </div>
+      <div id="dailyLoading" class="helper-note">Cargando los 5 pisos del Reto Diario...</div>
+      <div id="dailyPlayArea" class="hidden" style="display:flex;flex-direction:column;gap:12px">
+        <div class="round-meta">
+          <span class="round-badge" id="dailyRoundBadge">Piso 1 / 5</span>
+          <span class="zone-badge" id="dailyZone">España</span>
+          <span class="meta-chip" id="dailyScoreChip">0 pts</span>
+        </div>
+        <div class="mob-gallery-stage">
+          <img id="dailyPhoto" alt="Piso del Reto Diario" />
+        </div>
+        <strong id="dailyTitle"></strong>
+        <div class="specs-bar specs-bar-mob" id="dailySpecs"></div>
+        <div id="dailyInputRow" style="display:flex;gap:8px;align-items:center">
+          <input id="dailyGuessInput" type="number" inputmode="numeric" placeholder="Tu precio en € (ej. 260000)" />
+          <button type="button" class="btn btn-primary" id="btnDailySubmit">Apostar</button>
+        </div>
+        <div id="dailyFeedback" class="zone-summary hidden"></div>
+        <button type="button" class="btn btn-lime hidden" id="btnDailyNext">Siguiente piso</button>
+      </div>
+      <div id="dailyFinishedArea" class="hidden" style="display:flex;flex-direction:column;gap:12px;text-align:center">
+        <strong class="avm-price" id="dailyFinalScore">0 / 5.000 pts</strong>
+        <div id="dailyEmojiRow" style="font-size:1.8rem;letter-spacing:4px"></div>
+        <p class="helper-note" id="dailyFinalSummary"></p>
+        <button type="button" class="btn btn-primary btn-lg" id="btnDailyShare">Copiar resultado para WhatsApp</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- MODAL: PALMARÉS HISTÓRICO DEL GRUPO -->
   <dialog id="modalLeaderboard" class="modal">

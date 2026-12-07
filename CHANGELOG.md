@@ -2,6 +2,15 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-07
+
+### Añadido
+- **Modo "España Aleatoria":** mezcla pisos reales de las 52 provincias de España en la misma partida.
+- **Modo "Duelo relámpago: ¿Cuál es más caro?":** dos viviendas reales cara a cara (Opción A vs Opción B) en la TV y votación rápida desde los móviles.
+- **Modo "Reto Diario" (1 jugador, estilo Wordle):** 5 viviendas fijas cada día para todo el mundo con botón de **Copiar resultado para WhatsApp** (`🟩🟨🟥`).
+- **Palmarés persistente dentro de la propia Android TV (`LeaderboardStore.kt`)** + botón manual **Buscar actualización** en la barra superior de la TV.
+- **Wake Lock en móvil:** evita que la pantalla del teléfono se apague a mitad de ronda mientras jugáis.
+
 ## [1.5.0] - 2026-12-07
 
 ### Añadido
