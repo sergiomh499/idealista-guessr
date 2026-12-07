@@ -2035,7 +2035,194 @@
     clearInterval(updatePollHandle);
   });
 
+  // --- MOTOR DE NAVEGACIÓN POR MANDO D-PAD PARA ANDROID TV ---
+  const isAndroidTv = new URLSearchParams(window.location.search).get('autotv') === '1';
+  if (isAndroidTv) {
+    document.body.classList.add('android-tv');
+  }
+
+  let tvFocusedEl = null;
+  let tvPickerOverlay = null;
+  let tvPickerSelect = null;
+  let tvPickerIndex = 0;
+
+  function isElementVisible(el) {
+    if (!el || el.disabled) return false;
+    if (el.closest('.hidden')) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function getTvFocusables() {
+    const openDialog = document.querySelector('dialog[open]');
+    const root = openDialog || document.body;
+    const selector = 'button:not(:disabled), select:not(:disabled), input[type="checkbox"]:not(:disabled), a[href]';
+    return [...root.querySelectorAll(selector)].filter(isElementVisible);
+  }
+
+  function setTvFocus(el) {
+    if (tvFocusedEl) tvFocusedEl.classList.remove('tv-focused');
+    tvFocusedEl = el || null;
+    if (tvFocusedEl) {
+      tvFocusedEl.classList.add('tv-focused');
+      tvFocusedEl.focus({ preventScroll: true });
+      tvFocusedEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    }
+  }
+
+  function openTvSelectPicker(selectEl) {
+    closeTvSelectPicker();
+    tvPickerSelect = selectEl;
+    const opts = [...selectEl.options];
+    tvPickerIndex = Math.max(0, selectEl.selectedIndex);
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'tv-picker-backdrop';
+    const labelText = document.querySelector(`label[for="${selectEl.id}"]`)?.textContent || 'Seleccionar';
+    backdrop.innerHTML = `
+      <div class="tv-picker-panel">
+        <h3>${escapeHtml(labelText)}</h3>
+        <div class="tv-picker-list" id="tvPickerList">
+          ${opts
+            .map(
+              (o, i) =>
+                `<button type="button" class="tv-picker-item ${i === tvPickerIndex ? 'selected tv-focused' : ''}" data-pidx="${i}">${escapeHtml(o.textContent)}</button>`
+            )
+            .join('')}
+        </div>
+      </div>`;
+    document.body.appendChild(backdrop);
+    tvPickerOverlay = backdrop;
+    updateTvPickerHighlight();
+  }
+
+  function updateTvPickerHighlight() {
+    if (!tvPickerOverlay) return;
+    const items = [...tvPickerOverlay.querySelectorAll('.tv-picker-item')];
+    items.forEach((it, idx) => it.classList.toggle('tv-focused', idx === tvPickerIndex));
+    items[tvPickerIndex]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function closeTvSelectPicker() {
+    if (tvPickerOverlay) {
+      tvPickerOverlay.remove();
+      tvPickerOverlay = null;
+      tvPickerSelect = null;
+    }
+  }
+
+  function moveTvSpatialFocus(dir) {
+    const candidates = getTvFocusables();
+    if (!candidates.length) return;
+    if (!tvFocusedEl || !candidates.includes(tvFocusedEl)) {
+      const preferred =
+        candidates.find((c) => c.id === 'btnInstallUpdate') ||
+        candidates.find((c) => c.id === 'btnTvStartGame') ||
+        candidates.find((c) => c.id === 'btnTvNextRound') ||
+        candidates.find((c) => c.id === 'btnTvPlayAgain') ||
+        candidates[0];
+      setTvFocus(preferred);
+      return;
+    }
+
+    const r0 = tvFocusedEl.getBoundingClientRect();
+    const cx0 = r0.left + r0.width / 2;
+    const cy0 = r0.top + r0.height / 2;
+
+    let best = null;
+    let bestScore = Infinity;
+
+    for (const el of candidates) {
+      if (el === tvFocusedEl) continue;
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const dx = cx - cx0;
+      const dy = cy - cy0;
+
+      if (dir === 'up' && dy >= -8) continue;
+      if (dir === 'down' && dy <= 8) continue;
+      if (dir === 'left' && dx >= -8) continue;
+      if (dir === 'right' && dx <= 8) continue;
+
+      const primary = dir === 'up' || dir === 'down' ? Math.abs(dy) : Math.abs(dx);
+      const secondary = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
+      const score = primary + secondary * 2.4;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+
+    if (best) setTvFocus(best);
+  }
+
+  window.__tvKey = (key) => {
+    // 1. Si el selector grande de Android TV está abierto
+    if (tvPickerOverlay && tvPickerSelect) {
+      const count = tvPickerSelect.options.length;
+      if (key === 'up') {
+        tvPickerIndex = (tvPickerIndex - 1 + count) % count;
+        updateTvPickerHighlight();
+      } else if (key === 'down') {
+        tvPickerIndex = (tvPickerIndex + 1) % count;
+        updateTvPickerHighlight();
+      } else if (key === 'ok') {
+        const sel = tvPickerSelect;
+        sel.selectedIndex = tvPickerIndex;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        closeTvSelectPicker();
+        setTvFocus(sel);
+      } else if (key === 'back') {
+        const sel = tvPickerSelect;
+        closeTvSelectPicker();
+        setTvFocus(sel);
+      }
+      return;
+    }
+
+    // 2. Botón BACK cierra modales abiertos
+    if (key === 'back') {
+      const openDialog = document.querySelector('dialog[open]');
+      if (openDialog) openDialog.close();
+      return;
+    }
+
+    // 3. En ronda de apuesta, si el foco no está en un botón de la barra superior, Left/Right pasa fotos rápido
+    if (
+      (key === 'left' || key === 'right') &&
+      state.room?.phase === 'guessing' &&
+      !document.querySelector('dialog[open]') &&
+      (!tvFocusedEl || tvFocusedEl.id === 'btnTvPrevPhoto' || tvFocusedEl.id === 'btnTvNextPhoto')
+    ) {
+      stepPhoto(key === 'right' ? 1 : -1);
+      return;
+    }
+
+    if (key === 'up' || key === 'down' || key === 'left' || key === 'right') {
+      moveTvSpatialFocus(key);
+      return;
+    }
+
+    if (key === 'ok') {
+      if (!tvFocusedEl || !isElementVisible(tvFocusedEl)) {
+        moveTvSpatialFocus('down');
+        return;
+      }
+      if (tvFocusedEl.tagName === 'SELECT') {
+        openTvSelectPicker(tvFocusedEl);
+      } else {
+        tvFocusedEl.click();
+      }
+    }
+  };
+
   loadInitialData();
   handleDeepLink();
-  setTimeout(() => checkAppUpdate(true), 2200);
+  setTimeout(() => {
+    checkAppUpdate(true);
+    if (isAndroidTv) moveTvSpatialFocus('down');
+  }, 2200);
 })();

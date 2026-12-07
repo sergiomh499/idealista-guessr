@@ -21,7 +21,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Mantener la TV siempre encendida y a pantalla completa
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUI()
 
@@ -38,11 +37,11 @@ class MainActivity : AppCompatActivity() {
             webChromeClient = WebChromeClient()
         }
         setContentView(webView)
+        webView.requestFocus()
 
         uiScope.launch {
             withContext(Dispatchers.IO) { embeddedServer.start() }
             delay(400)
-            // Abre directamente en modo TV y crea la sala automáticamente con el QR listo
             webView.loadUrl("http://127.0.0.1:3000/?autotv=1")
         }
     }
@@ -58,22 +57,23 @@ class MainActivity : AppCompatActivity() {
             )
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        // Navegación cómoda con mando de Android TV (flechas pasan fotos en ronda)
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                webView.evaluateJavascript("document.getElementById('btnTvPrevPhoto')?.click()", null)
-                return true
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val tvKey = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> "up"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> "ok"
+                KeyEvent.KEYCODE_BACK -> "back"
+                else -> null
             }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                webView.evaluateJavascript("document.getElementById('btnTvNextPhoto')?.click()", null)
+            if (tvKey != null) {
+                webView.evaluateJavascript("window.__tvKey && window.__tvKey('$tvKey')", null)
                 return true
-            }
-            KeyEvent.KEYCODE_BACK -> {
-                return true // Evita cerrar la sala por accidente
             }
         }
-        return super.onKeyDown(keyCode, event)
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

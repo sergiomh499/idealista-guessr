@@ -576,6 +576,111 @@ textarea {
   background: var(--lime);
 }
 
+/* ==========================================
+   MODO ANDROID TV (10-FOOT UI + MANDO D-PAD)
+   ========================================== */
+body.android-tv {
+  font-size: 18px;
+}
+
+body.android-tv #btnOpenImport,
+body.android-tv #btnOpenCastHelp,
+body.android-tv #btnFullscreen,
+body.android-tv .qr-url-selector,
+body.android-tv #btnCopyJoinUrl,
+body.android-tv .muni-filter-input {
+  display: none !important;
+}
+
+body.android-tv .view {
+  max-width: 100%;
+  padding: 18px 28px;
+}
+
+body.android-tv .qr-box {
+  grid-template-columns: 210px 1fr;
+}
+
+body.android-tv .qr-image-wrap {
+  width: 210px;
+  height: 210px;
+}
+
+body.android-tv .tv-focused,
+body.android-tv button:focus,
+body.android-tv select:focus,
+body.android-tv input:focus,
+body.android-tv label.tv-focused {
+  outline: 4px solid var(--accent) !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 9px rgba(223, 247, 77, 0.92), 0 8px 24px rgba(0, 0, 0, 0.22) !important;
+  transform: scale(1.03);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  position: relative;
+  z-index: 20;
+}
+
+/* Overlay selector grande para mando Android TV */
+.tv-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 30, 35, 0.78);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+.tv-picker-panel {
+  background: var(--surface);
+  border: 3px solid var(--lime);
+  border-radius: var(--radius-lg);
+  width: min(90vw, 620px);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px;
+  gap: 12px;
+}
+
+.tv-picker-panel h3 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.tv-picker-list {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px;
+}
+
+.tv-picker-item {
+  width: 100%;
+  text-align: left;
+  padding: 14px 18px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 1.1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tv-picker-item.selected {
+  background: var(--lime);
+  border-color: #bfd635;
+}
+
+.tv-picker-item.tv-focused {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  border-color: var(--accent) !important;
+}
+
 .alerts-bar {
   display: flex;
   flex-wrap: wrap;

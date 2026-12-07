@@ -2,6 +2,12 @@
 
 Todos los cambios relevantes de **Tasador** se documentan en este archivo siguiendo [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-07
+
+### Mejorado
+- **Interfaz 100% navegable con mando a distancia en Android TV:** motor de navegación espacial 2D (`Arriba/Abajo/Izquierda/Derecha/OK/Atrás`), anillo de foco gigante fucsia+lima visible desde el sofá, selector de listas a pantalla completa para Provincia/Municipio/Barrio/Modo y limpieza de controles de escritorio en la TV.
+- **Actualizaciones OTA estables:** firma fija en `debug.keystore` para que todas las versiones futuras se actualicen en 1 clic desde la propia TV.
+
 ## [1.6.0] - 2026-12-07
 
 ### Añadido
